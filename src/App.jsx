@@ -28,6 +28,7 @@ import {
   fetchDailyRates,
   fetchOrnaments,
   getCachedStagedUrl,
+  stagedThemeKey,
   isSupabaseConfigured,
   removeBackgroundAudio,
   saveDailyRate,
@@ -195,13 +196,13 @@ export default function App() {
         setOrnaments((prev) =>
           prev.map((o) =>
             o.id === ornament.id
-              ? { ...o, staged_url: persistedUrl, staged_theme_id: theme.id }
+              ? { ...o, staged_url: persistedUrl, staged_theme_id: stagedThemeKey(theme.id) }
               : o
           )
         );
         setSelectedOrnament((prev) =>
           prev && prev.id === ornament.id
-            ? { ...prev, staged_url: persistedUrl, staged_theme_id: theme.id }
+            ? { ...prev, staged_url: persistedUrl, staged_theme_id: stagedThemeKey(theme.id) }
             : prev
         );
 

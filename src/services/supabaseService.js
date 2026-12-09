@@ -4,7 +4,13 @@ import { DEFAULT_BRAND_LOGO_URL, SAMPLE_ORNAMENTS } from '../constants/themes';
 
 const BUCKET_NAME = 'ornaments';
 const LOCAL_ORNAMENTS_KEY = 'majestic_local_ornaments_v1';
-const LOCAL_STAGED_CACHE_KEY = 'majestic_staged_cache_v1';
+const LOCAL_STAGED_CACHE_KEY = 'majestic_staged_cache_v2';
+
+// Bump when the AI studio photo style changes so older cut-out style images are regenerated.
+export const STAGING_STYLE_VERSION = 'v2';
+export function stagedThemeKey(themeId) {
+  return `${themeId}-${STAGING_STYLE_VERSION}`;
+}
 const LOCAL_RATES_KEY = 'majestic_local_rates_v1';
 const LOCAL_BRAND_KEY = 'majestic_local_brand_v1';
 
@@ -66,7 +72,7 @@ function readFileAsDataUrl(file) {
 export function getCachedStagedUrl(ornament, themeId) {
   if (!ornament) return '';
   // 1. Check Supabase DB staged_url if it matches the requested theme (or theme not restricted)
-  if (ornament.staged_url && (!ornament.staged_theme_id || ornament.staged_theme_id === themeId)) {
+  if (ornament.staged_url && ornament.staged_theme_id === stagedThemeKey(themeId)) {
     return ornament.staged_url;
   }
   // 2. Check browser cache keyed by ornamentId + themeId (instant switching between themes!)
@@ -100,7 +106,7 @@ export async function cacheStagedOrnamentImage(ornament, stagedBlob, dataUrl, th
     if (ornament.isLocal) {
       const existing = readLocalJSON(LOCAL_ORNAMENTS_KEY, []);
       const updated = existing.map((o) =>
-        o.id === ornament.id ? { ...o, staged_url: dataUrl, staged_theme_id: themeId } : o
+        o.id === ornament.id ? { ...o, staged_url: dataUrl, staged_theme_id: stagedThemeKey(themeId) } : o
       );
       writeLocalJSON(LOCAL_ORNAMENTS_KEY, updated);
     }
@@ -130,7 +136,7 @@ export async function cacheStagedOrnamentImage(ornament, stagedBlob, dataUrl, th
   // Update ornament_gallery.staged_url (and staged_theme_id if column exists)
   const { error: updateErr } = await client
     .from('ornament_gallery')
-    .update({ staged_url: publicUrl, staged_theme_id: themeId })
+    .update({ staged_url: publicUrl, staged_theme_id: stagedThemeKey(themeId) })
     .eq('id', ornament.id);
 
   if (updateErr) {
