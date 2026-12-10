@@ -91,6 +91,17 @@ export default async function handler(req, res) {
       res.status(200).json({ ok: false, configured: false, message: 'No Gemini key is set in Vercel environment variables.' });
       return;
     }
+    if (req.query?.models) {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+        headers: { 'x-goog-api-key': key },
+      });
+      const j = await r.json().catch(() => ({}));
+      const names = (j.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => m.name.replace('models/', ''));
+      res.status(200).json({ ok: r.ok, models: names, error: j.error?.message });
+      return;
+    }
     if (!req.query?.check) {
       res.status(200).json({ ok: true, configured: true });
       return;
