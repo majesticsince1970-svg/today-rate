@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Palette,
   Music,
@@ -9,11 +9,12 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { COLOR_THEMES } from '../constants/themes';
+import { COLOR_THEMES, WEEKDAY_NAMES } from '../constants/themes';
 
 export default function ThemeAndBrandPanel({
   activeTheme,
   setActiveTheme,
+  dailyTheme,
   brandAssets,
   onUploadLogo,
   onUploadAudio,
@@ -22,6 +23,9 @@ export default function ThemeAndBrandPanel({
 }) {
   const logoInputRef = useRef(null);
   const audioInputRef = useRef(null);
+  const [showPicker, setShowPicker] = useState(false);
+  const isDaily = dailyTheme && activeTheme.id === dailyTheme.id;
+  const todayName = WEEKDAY_NAMES[new Date().getDay()];
 
   const darkThemes = COLOR_THEMES.filter((t) => t.mode === 'dark');
   const lightThemes = COLOR_THEMES.filter((t) => t.mode === 'light');
@@ -32,7 +36,10 @@ export default function ThemeAndBrandPanel({
       <button
         key={theme.id}
         type="button"
-        onClick={() => setActiveTheme(theme)}
+        onClick={() => {
+          setActiveTheme(theme);
+          setShowPicker(false);
+        }}
         className={`group relative flex items-center gap-2 rounded-xl border p-2 text-left transition-all ${
           selected
             ? 'border-gold-400 bg-gold-500/12 ring-1 ring-gold-400/40'
@@ -63,62 +70,68 @@ export default function ThemeAndBrandPanel({
 
   return (
     <section className="studio-card rounded-2xl p-4 sm:p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
-            Step 2 • Adaptive Palette, Silk Stage &amp; Brand
-          </span>
-          <h2 className="font-serif text-lg font-bold text-stone-100">
-            Color Theme, LED Silk &amp; Audio
-          </h2>
-        </div>
-
-        <span
-          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
-            activeTheme.mode === 'light'
-              ? 'border-amber-300/40 bg-amber-200/15 text-amber-200'
-              : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
-          }`}
-        >
-          {activeTheme.mode === 'light' ? (
-            <>
-              <Sun className="h-3 w-3" /> Light Mode Text
-            </>
-          ) : (
-            <>
-              <Moon className="h-3 w-3" /> Dark Mode Gold Text
-            </>
-          )}
+      <div className="mb-3">
+        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
+          Step 2 • Colour &amp; Music
         </span>
+        <h2 className="font-serif text-lg font-bold text-stone-100">Today&apos;s Colour</h2>
       </div>
 
-      {/* Dark Velvet Themes */}
-      <div>
-        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-stone-300">
-          <Palette className="h-3.5 w-3.5 text-gold-300" />
-          <span>Dark Velvet Themes (White &amp; Metallic Gold Typography)</span>
+      {/* Today's colour (automatic, changes every day) */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-gold-400/25 bg-black/35 p-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="h-11 w-11 shrink-0 rounded-xl border border-gold-300/40 shadow-inner"
+            style={{
+              background: `radial-gradient(circle at 35% 30%, ${activeTheme.swatch[0]}, ${activeTheme.swatch[1]} 60%, ${activeTheme.swatch[2]})`,
+            }}
+          />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-stone-100">{activeTheme.name}</p>
+            <p className="truncate text-[11px] text-stone-400">
+              {isDaily ? `Auto • ${todayName}` : 'Changed by hand'}
+            </p>
+          </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {darkThemes.map(renderSwatchBtn)}
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setShowPicker((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border border-gold-400/30 bg-gold-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-gold-200 hover:bg-gold-500/20"
+          >
+            <Palette className="h-3 w-3" />
+            {showPicker ? 'Close' : 'Change colour'}
+          </button>
+          {!isDaily && dailyTheme && (
+            <button
+              type="button"
+              onClick={() => setActiveTheme(dailyTheme)}
+              className="text-[10px] font-semibold text-stone-400 underline hover:text-stone-200"
+            >
+              Back to automatic
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Light Silk & Pedestal Themes */}
-      <div className="mt-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-stone-300">
-          <Sun className="h-3.5 w-3.5 text-gold-300" />
-          <span>Light Silk &amp; Pedestal Themes (Maroon &amp; Charcoal Typography)</span>
+      {showPicker && (
+        <div className="mt-3 space-y-3">
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-stone-300">
+              <Moon className="h-3.5 w-3.5 text-gold-300" />
+              <span>Dark colours</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{darkThemes.map(renderSwatchBtn)}</div>
+          </div>
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-stone-300">
+              <Sun className="h-3.5 w-3.5 text-gold-300" />
+              <span>Light colours</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{lightThemes.map(renderSwatchBtn)}</div>
+          </div>
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {lightThemes.map(renderSwatchBtn)}
-        </div>
-      </div>
-
-      <div className="mt-3 rounded-xl border border-gold-400/20 bg-gold-500/[0.05] px-3 py-2 text-[11px] text-stone-300">
-        <span className="font-bold text-gold-200">100% Unified Theme Sync:</span> Static Poster,
-        9:16 Reel, 4:5 Feed, 16:9 LED Wall &amp; Gemini Studio Velvet all lock to{' '}
-        <strong className="text-white">{activeTheme.name}</strong> ({activeTheme.primary}).
-      </div>
+      )}
 
       {/* Quick Brand Logo & Background MP3 Jingle Controls */}
       <div className="mt-4 grid grid-cols-1 gap-2.5 ">

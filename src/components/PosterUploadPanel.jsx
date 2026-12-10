@@ -32,6 +32,7 @@ export default function PosterUploadPanel({
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
 
+  const [editingDate, setEditingDate] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [posterPreview, setPosterPreview] = useState('');
   const [extracting, setExtracting] = useState(false);
@@ -251,15 +252,54 @@ export default function PosterUploadPanel({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-              Poster Date (DD-MMM-YYYY)
+              Poster Date
             </label>
-            <input
-              type="text"
-              value={rateData.date}
-              onChange={(e) => updateField('date', e.target.value.toUpperCase())}
-              placeholder="26-NOV-2026"
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-sm font-semibold tracking-wide text-gold-100 outline-none transition focus:border-gold-400/60"
-            />
+            {editingDate ? (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  autoFocus
+                  value={rateData.date}
+                  onChange={(e) => updateField('date', e.target.value.toUpperCase())}
+                  placeholder="10-DEC-2026"
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-sm font-semibold tracking-wide text-gold-100 outline-none transition focus:border-gold-400/60"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEditingDate(false)}
+                  className="shrink-0 rounded-xl border border-gold-400/30 bg-gold-500/15 px-3 text-[11px] font-bold text-gold-100"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2">
+                <div>
+                  <p className="text-sm font-semibold tracking-wide text-gold-100">{rateData.date}</p>
+                  <p className="text-[10px] text-stone-400">
+                    {rateData.date === formatDateDDMMMYYYY() ? "Today's date (automatic)" : 'Not today'}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {rateData.date !== formatDateDDMMMYYYY() && (
+                    <button
+                      type="button"
+                      onClick={() => updateField('date', formatDateDDMMMYYYY())}
+                      className="rounded-lg px-2 py-1 text-[10px] font-semibold text-stone-300 underline hover:text-white"
+                    >
+                      Use today
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingDate(true)}
+                    className="rounded-lg border border-gold-400/30 bg-gold-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-gold-200 hover:bg-gold-500/20"
+                  >
+                    Change
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div>

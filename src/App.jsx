@@ -16,6 +16,7 @@ import {
   DEFAULT_RATE_DATA,
   SAMPLE_ORNAMENTS,
   VIDEO_FORMATS,
+  getDailyTheme,
 } from './constants/themes';
 import { getAppConfig, saveAppConfig, refreshServerGeminiStatus } from './services/configStore';
 import { isGeminiConfigured } from './services/geminiService';
@@ -55,7 +56,7 @@ export default function App() {
   useEffect(() => {
     refreshServerGeminiStatus().then(() => setConfig(getAppConfig()));
   }, []);
-  const [activeTheme, setActiveTheme] = useState(COLOR_THEMES[0]); // Emerald Green (#0E3B2C) default
+  const [activeTheme, setActiveTheme] = useState(() => getDailyTheme()); // auto colour of the day
   const [rateData, setRateData] = useState(DEFAULT_RATE_DATA);
 
   const [ornaments, setOrnaments] = useState(SAMPLE_ORNAMENTS);
@@ -647,6 +648,7 @@ export default function App() {
                 <ThemeAndBrandPanel
                   activeTheme={activeTheme}
                   setActiveTheme={handleSelectTheme}
+                  dailyTheme={getDailyTheme()}
                   brandAssets={brandAssets}
                   onUploadLogo={handleUploadLogo}
                   onUploadAudio={handleUploadAudio}

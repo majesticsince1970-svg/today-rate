@@ -1,3 +1,5 @@
+import { formatDateDDMMMYYYY } from '../utils/formatters';
+
 export const COLOR_THEMES = [
   // ---- DARK MODE LUXURY VELVET PALETTES ----
   {
@@ -406,7 +408,7 @@ export const SAMPLE_ORNAMENTS = [
 ];
 
 export const DEFAULT_RATE_DATA = {
-  date: '26-NOV-2026',
+  date: formatDateDDMMMYYYY(),
   rate_22k_1g: 11250,
   rate_22k_8g: 90000,
   rate_18k_1g: 9280,
@@ -415,3 +417,24 @@ export const DEFAULT_RATE_DATA = {
   trend: 'UP',
   customMalayalamText: '',
 };
+
+/**
+ * Automatic daily colour: one theme per weekday, so the poster changes colour every day
+ * without anyone choosing it. (0 = Sunday … 6 = Saturday)
+ */
+export const DAILY_THEME_ROTATION = {
+  0: 'ruby', // Sunday
+  1: 'emerald', // Monday
+  2: 'maroon', // Tuesday
+  3: 'sapphire', // Wednesday
+  4: 'plum', // Thursday
+  5: 'champagne', // Friday
+  6: 'charcoal', // Saturday
+};
+
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function getDailyTheme(date = new Date()) {
+  const id = DAILY_THEME_ROTATION[date.getDay()];
+  return COLOR_THEMES.find((t) => t.id === id) || COLOR_THEMES[0];
+}
