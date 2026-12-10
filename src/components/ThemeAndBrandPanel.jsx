@@ -121,52 +121,7 @@ export default function ThemeAndBrandPanel({
       </div>
 
       {/* Quick Brand Logo & Background MP3 Jingle Controls */}
-      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 p-2.5">
-          <input
-            ref={logoInputRef}
-            type="file"
-            accept="image/png,image/webp,image/svg+xml"
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files?.[0]) onUploadLogo(e.target.files[0]);
-              e.target.value = '';
-            }}
-          />
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gold-400/25 bg-[#0E3B2C] p-1">
-              {brandAssets.logoUrl ? (
-                <img
-                  src={brandAssets.logoUrl}
-                  alt="Majestic Jewellers Logo"
-                  className="max-h-full max-w-full object-contain"
-                />
-              ) : (
-                <ImageIcon className="h-4 w-4 text-gold-300" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-stone-100">Brand Logo PNG</p>
-              <p className="truncate text-[10px] text-stone-400">
-                {brandAssets.logoUrl === '/majestic-logo.png'
-                  ? 'Official Majestic PNG active'
-                  : brandAssets.logoUrl
-                    ? 'Custom PNG loaded'
-                    : 'Using heritage crest'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={uploadingBrand}
-            onClick={() => logoInputRef.current?.click()}
-            className="shrink-0 rounded-lg border border-gold-400/30 bg-gold-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-gold-200 hover:bg-gold-500/20 disabled:opacity-50"
-          >
-            <Upload className="mr-1 inline h-3 w-3" />
-            Replace
-          </button>
-        </div>
-
+      <div className="mt-4 grid grid-cols-1 gap-2.5 ">
         <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 p-2.5">
           <input
             ref={audioInputRef}

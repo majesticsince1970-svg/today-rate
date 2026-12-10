@@ -1,8 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   sanitizeSecret,
-  getDeviceGeminiKey,
-  getBuildGeminiKey,
   isServerGeminiConfigured,
 } from './configStore';
 import { fileToBase64, shrinkBase64ForAI } from '../utils/imageProcessing';
@@ -92,51 +90,17 @@ async function generateViaServer({ model, contents, config }) {
   return attachText(data);
 }
 
-async function generateWithKey(key, request) {
-  const ai = createGoogleGenAIClient(key);
-  return ai.models.generateContent(request);
-}
-
-/**
- * One entry point for every Gemini call in the app.
- *  1. A key pasted in Settings on this device (if any) is tried first.
- *  2. Otherwise — or if that key is rejected — the server proxy is used (key kept in Vercel).
- *  3. Local dev without the server falls back to the build-time VITE_GEMINI_API_KEY.
- */
+/** Every Gemini call goes through the app's own server, which holds the key. */
 export async function generateGemini(request) {
-  const deviceKey = getDeviceGeminiKey();
-  const errors = [];
-
-  if (deviceKey) {
-    try {
-      return await generateWithKey(deviceKey, request);
-    } catch (err) {
-      if (!isKeyProblem(err)) throw err;
-      errors.push(`Key saved on this device: ${formatGeminiError(err)}`);
-    }
-  }
-
   try {
     return await generateViaServer(request);
   } catch (err) {
-    if (!isKeyProblem(err)) throw err;
-    errors.push(`Server key: ${formatGeminiError(err)}`);
+    throw new Error(formatGeminiError(err));
   }
-
-  const buildKey = getBuildGeminiKey();
-  if (buildKey && buildKey !== deviceKey) {
-    try {
-      return await generateWithKey(buildKey, request);
-    } catch (err) {
-      errors.push(`Build key: ${formatGeminiError(err)}`);
-    }
-  }
-
-  throw new Error(errors.join(' | ') || 'Gemini API Key is not configured.');
 }
 
 export function isGeminiConfigured() {
-  return Boolean(getDeviceGeminiKey() || isServerGeminiConfigured() || getBuildGeminiKey());
+  return isServerGeminiConfigured();
 }
 
 /**
