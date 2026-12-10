@@ -39,17 +39,31 @@ function sameSite(req) {
   }
 }
 
+const GEMINI_API_URL = (model) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+const VERTEX_URL = (model) =>
+  `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`;
+
+// Google AI Studio keys can start with "AIza..." or the newer "AQ...." format, and
+// Vertex AI Express keys also start with "AQ.". Try the Gemini API first, and only
+// fall back to Vertex AI if Google says the key does not belong there.
 async function callGemini(key, model, contents, generationConfig) {
-  const url = key.startsWith('AQ.')
-    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
-    : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const body = { contents };
   if (generationConfig && Object.keys(generationConfig).length) body.generationConfig = generationConfig;
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify(body),
-  });
+  const send = (url) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+    });
+
+  const first = await send(GEMINI_API_URL(model));
+  if (first.ok || !key.startsWith('AQ.') || ![400, 401, 403].includes(first.status)) return first;
+  const firstText = await first.text();
+  const second = await send(VERTEX_URL(model));
+  if (second.ok) return second;
+  // Both failed: report the Gemini API error (the usual home of AI Studio keys).
+  return new Response(firstText, { status: first.status, headers: { 'Content-Type': 'application/json' } });
 }
 
 function errorMessage(text) {
