@@ -90,13 +90,29 @@ async function generateViaServer({ model, contents, config }) {
   return attachText(data);
 }
 
-/** Every Gemini call goes through the app's own server, which holds the key. */
+export const TEXT_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest'];
+
+function isModelUnavailable(err) {
+  const m = err instanceof Error ? err.message : String(err || '');
+  return /NOT_FOUND|no longer available|not found for API version|is not supported|Model not allowed/i.test(m);
+}
+
+/**
+ * Every Gemini call goes through the app's own server, which holds the key.
+ * `request.model` may be a list: if Google retires a model, the next one is tried.
+ */
 export async function generateGemini(request) {
-  try {
-    return await generateViaServer(request);
-  } catch (err) {
-    throw new Error(formatGeminiError(err));
+  const models = Array.isArray(request.model) ? request.model : [request.model];
+  let lastErr;
+  for (const model of models) {
+    try {
+      return await generateViaServer({ ...request, model });
+    } catch (err) {
+      lastErr = err;
+      if (!isModelUnavailable(err)) break;
+    }
   }
+  throw new Error(formatGeminiError(lastErr));
 }
 
 export function isGeminiConfigured() {
@@ -127,11 +143,11 @@ export async function testGeminiApiKey(candidateKey) {
   try {
     const ai = createGoogleGenAIClient(key);
     await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash',
       contents: 'Reply with OK',
     });
     const modeLabel = key.startsWith('AQ.') ? 'Vertex AI Express' : 'Google AI Studio';
-    return { ok: true, message: `Key verified (${modeLabel})! Connected to Gemini 2.5 Flash.` };
+    return { ok: true, message: `Key verified (${modeLabel})! Connected to Gemini.` };
   } catch (err) {
     throw new Error(formatGeminiError(err));
   }
@@ -214,7 +230,7 @@ Return strictly valid JSON matching the schema.
   let response;
   try {
     response = await generateGemini({
-      model: 'gemini-2.5-flash',
+      model: TEXT_MODELS,
       contents: [
         {
           role: 'user',

@@ -11,9 +11,15 @@
 export const config = { maxDuration: 120 };
 
 const ALLOWED_MODELS = new Set([
+  // text / poster reading
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
   'gemini-2.5-flash',
-  'gemini-2.5-flash-image',
+  // image (AI studio ornament photos)
+  'gemini-3-pro-image',
   'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image',
+  'gemini-2.5-flash-image',
 ]);
 
 function clean(raw) {
@@ -106,7 +112,7 @@ export default async function handler(req, res) {
       res.status(200).json({ ok: true, configured: true });
       return;
     }
-    const r = await callGemini(key, 'gemini-2.5-flash', [{ role: 'user', parts: [{ text: 'Reply with OK' }] }]);
+    const r = await callGemini(key, 'gemini-3.5-flash', [{ role: 'user', parts: [{ text: 'Reply with OK' }] }]);
     const text = await r.text();
     res.status(200).json(
       r.ok

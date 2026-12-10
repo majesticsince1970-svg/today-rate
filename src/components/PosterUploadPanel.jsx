@@ -66,7 +66,7 @@ export default function PosterUploadPanel({
         customMalayalamText: '',
       }));
       setExtractSuccess(true);
-      notify('Gold rates extracted cleanly by Gemini 2.5 Flash!', 'success');
+      notify('Gold rates extracted cleanly by Gemini AI!', 'success');
     } catch (err) {
       setExtractError(err.message || 'Extraction failed. You can still edit rates manually.');
     } finally {
@@ -189,7 +189,7 @@ export default function PosterUploadPanel({
               Upload KGSMA / Association Rate Poster
             </p>
             <p className="mt-0.5 text-xs text-stone-400">
-              Gemini 2.5 Flash extracts 22K, 18K, 9K rates, 1g change &amp; Malayalam pavan status automatically.
+              Gemini AI reads 22K, 18K, 9K rates, 1g change &amp; Malayalam pavan status automatically.
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
               <button

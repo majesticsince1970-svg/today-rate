@@ -118,7 +118,7 @@ export async function generateStudioStagedOrnament(
 
   // Image-capable Gemini models, best quality first. (Text-only models such as
   // gemini-2.5-flash cannot return an image, so they are not in this list.)
-  const candidateModels = ['gemini-3-pro-image-preview', 'gemini-2.5-flash-image'];
+  const candidateModels = ['gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image-preview', 'gemini-2.5-flash-image'];
 
   const failures: string[] = [];
   let lastError: unknown = null;
@@ -144,7 +144,7 @@ export async function generateStudioStagedOrnament(
         config: {
           responseModalities: ['IMAGE', 'TEXT'],
           imageConfig:
-            model === 'gemini-3-pro-image-preview'
+            model.startsWith('gemini-3')
               ? { aspectRatio: '1:1', imageSize: '2K' }
               : { aspectRatio: '1:1' },
         },
