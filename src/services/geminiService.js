@@ -1,6 +1,11 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { getAppConfig, sanitizeSecret } from './configStore';
-import { fileToBase64 } from '../utils/imageProcessing';
+import {
+  sanitizeSecret,
+  getDeviceGeminiKey,
+  getBuildGeminiKey,
+  isServerGeminiConfigured,
+} from './configStore';
+import { fileToBase64, shrinkBase64ForAI } from '../utils/imageProcessing';
 import { formatDateDDMMMYYYY } from '../utils/formatters';
 
 export function formatGeminiError(err) {
@@ -45,14 +50,93 @@ export function createGoogleGenAIClient(rawKey) {
   return new GoogleGenAI({ apiKey });
 }
 
-function getGeminiClient() {
-  const { geminiApiKey } = getAppConfig();
-  return createGoogleGenAIClient(geminiApiKey);
+function isKeyProblem(err) {
+  const m = err instanceof Error ? err.message : String(err || '');
+  return /API_KEY_INVALID|API key not valid|PERMISSION_DENIED|SERVICE_DISABLED|UNAUTHENTICATED|API key expired|not configured|\b40[13]\b/i.test(m);
+}
+
+function attachText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts.map((p) => p.text || '').join('');
+  return { ...data, text };
+}
+
+/**
+ * Call Gemini through this app's own server (/api/gemini). The server holds the key,
+ * so this works the same on every phone and computer.
+ */
+async function generateViaServer({ model, contents, config }) {
+  // Vercel limits a response to ~4.5 MB, so ask for 1K images through the server.
+  let cfg = config;
+  if (cfg?.imageConfig?.imageSize === '2K') {
+    cfg = { ...cfg, imageConfig: { ...cfg.imageConfig, imageSize: '1K' } };
+  }
+  let r;
+  try {
+    r = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, contents, config: cfg }),
+    });
+  } catch (err) {
+    throw new Error(`Could not reach the app server for Gemini: ${err?.message || err}`);
+  }
+  const ct = r.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) {
+    throw new Error(`Gemini server route not available (HTTP ${r.status}) — not configured`);
+  }
+  const data = await r.json();
+  if (!r.ok) {
+    throw new Error(data?.error?.message || `Gemini request failed (HTTP ${r.status})`);
+  }
+  return attachText(data);
+}
+
+async function generateWithKey(key, request) {
+  const ai = createGoogleGenAIClient(key);
+  return ai.models.generateContent(request);
+}
+
+/**
+ * One entry point for every Gemini call in the app.
+ *  1. A key pasted in Settings on this device (if any) is tried first.
+ *  2. Otherwise — or if that key is rejected — the server proxy is used (key kept in Vercel).
+ *  3. Local dev without the server falls back to the build-time VITE_GEMINI_API_KEY.
+ */
+export async function generateGemini(request) {
+  const deviceKey = getDeviceGeminiKey();
+  const errors = [];
+
+  if (deviceKey) {
+    try {
+      return await generateWithKey(deviceKey, request);
+    } catch (err) {
+      if (!isKeyProblem(err)) throw err;
+      errors.push(`Key saved on this device: ${formatGeminiError(err)}`);
+    }
+  }
+
+  try {
+    return await generateViaServer(request);
+  } catch (err) {
+    if (!isKeyProblem(err)) throw err;
+    errors.push(`Server key: ${formatGeminiError(err)}`);
+  }
+
+  const buildKey = getBuildGeminiKey();
+  if (buildKey && buildKey !== deviceKey) {
+    try {
+      return await generateWithKey(buildKey, request);
+    } catch (err) {
+      errors.push(`Build key: ${formatGeminiError(err)}`);
+    }
+  }
+
+  throw new Error(errors.join(' | ') || 'Gemini API Key is not configured.');
 }
 
 export function isGeminiConfigured() {
-  const { geminiApiKey } = getAppConfig();
-  return Boolean(geminiApiKey && !geminiApiKey.includes('your_gemini_api_key'));
+  return Boolean(getDeviceGeminiKey() || isServerGeminiConfigured() || getBuildGeminiKey());
 }
 
 /**
@@ -61,7 +145,16 @@ export function isGeminiConfigured() {
 export async function testGeminiApiKey(candidateKey) {
   const key = sanitizeSecret(candidateKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']);
   if (!key) {
-    throw new Error('Please paste a Gemini or Vertex AI Express API key first.');
+    // No key on this device: test the key stored on the server instead.
+    let j;
+    try {
+      const r = await fetch('/api/gemini?check=1', { cache: 'no-store' });
+      j = await r.json();
+    } catch {
+      throw new Error('Paste a Gemini key here, or add GEMINI_API_KEY in Vercel so every device can use it.');
+    }
+    if (j.ok) return { ok: true, message: 'Server key works — AI is ready on every device (no key needed on this phone).' };
+    throw new Error(j.configured ? `Server key problem: ${formatGeminiError(new Error(j.message))}` : j.message);
   }
   if (key.startsWith('sb_')) {
     throw new Error('That is a Supabase Publishable key (sb_...), not a Gemini/Vertex key.');
@@ -85,8 +178,8 @@ export async function testGeminiApiKey(candidateKey) {
  * using gemini-2.5-flash with Structured JSON Output.
  */
 export async function extractGoldRatesFromPoster(file) {
-  const ai = getGeminiClient();
-  const { base64, mimeType } = await fileToBase64(file);
+  const original = await fileToBase64(file);
+  const { base64, mimeType } = await shrinkBase64ForAI(original.base64, original.mimeType, 1600);
 
   const responseSchema = {
     type: Type.OBJECT,
@@ -156,7 +249,7 @@ Return strictly valid JSON matching the schema.
 
   let response;
   try {
-    response = await ai.models.generateContent({
+    response = await generateGemini({
       model: 'gemini-2.5-flash',
       contents: [
         {

@@ -17,7 +17,7 @@ import {
   SAMPLE_ORNAMENTS,
   VIDEO_FORMATS,
 } from './constants/themes';
-import { getAppConfig, saveAppConfig } from './services/configStore';
+import { getAppConfig, saveAppConfig, refreshServerGeminiStatus } from './services/configStore';
 import { isGeminiConfigured } from './services/geminiService';
 import { generateStudioStagedOrnament } from './services/geminiStudioStaging';
 import {
@@ -50,6 +50,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [config, setConfig] = useState(() => getAppConfig());
+
+  // Find out whether the server holds a Gemini key, so AI works on phones with no key pasted.
+  useEffect(() => {
+    refreshServerGeminiStatus().then(() => setConfig(getAppConfig()));
+  }, []);
   const [activeTheme, setActiveTheme] = useState(COLOR_THEMES[0]); // Emerald Green (#0E3B2C) default
   const [rateData, setRateData] = useState(DEFAULT_RATE_DATA);
 

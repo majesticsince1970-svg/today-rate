@@ -1,0 +1,124 @@
+// Server-side Gemini proxy.
+//
+// The Gemini key stays on the server (Vercel → Settings → Environment Variables:
+// GEMINI_API_KEY, or the existing VITE_GEMINI_API_KEY). Every device — phone, tablet,
+// computer — sends its request here, so nobody has to paste the key on each device and
+// the key is never sent to the browser.
+//
+//   POST /api/gemini  { model, contents, config }  -> Gemini generateContent JSON
+//   GET  /api/gemini?check=1                      -> { ok, message } (key health check)
+
+export const config = { maxDuration: 120 };
+
+const ALLOWED_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-image',
+  'gemini-3-pro-image-preview',
+]);
+
+function clean(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^(VITE_)?GEMINI_API_KEY\s*=\s*/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/\s+/g, '');
+}
+
+function serverKey() {
+  return clean(process.env.GEMINI_API_KEY) || clean(process.env.VITE_GEMINI_API_KEY);
+}
+
+function sameSite(req) {
+  const host = req.headers['x-forwarded-host'] || req.headers.host || '';
+  const origin = req.headers.origin || req.headers.referer || '';
+  if (!origin) return true; // same-origin GET requests may omit it
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+async function callGemini(key, model, contents, generationConfig) {
+  const url = key.startsWith('AQ.')
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const body = { contents };
+  if (generationConfig && Object.keys(generationConfig).length) body.generationConfig = generationConfig;
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(body),
+  });
+}
+
+function errorMessage(text) {
+  try {
+    const j = JSON.parse(text);
+    const e = j?.error || {};
+    return [e.status, e.message].filter(Boolean).join(': ') || text;
+  } catch {
+    return text;
+  }
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+
+  if (!sameSite(req)) {
+    res.status(403).json({ error: { message: 'Requests are only accepted from this app.' } });
+    return;
+  }
+
+  const key = serverKey();
+
+  if (req.method === 'GET') {
+    if (!key) {
+      res.status(200).json({ ok: false, configured: false, message: 'No Gemini key is set in Vercel environment variables.' });
+      return;
+    }
+    if (!req.query?.check) {
+      res.status(200).json({ ok: true, configured: true });
+      return;
+    }
+    const r = await callGemini(key, 'gemini-2.5-flash', [{ role: 'user', parts: [{ text: 'Reply with OK' }] }]);
+    const text = await r.text();
+    res.status(200).json(
+      r.ok
+        ? { ok: true, configured: true, message: 'Server Gemini key works.' }
+        : { ok: false, configured: true, status: r.status, message: errorMessage(text).slice(0, 500) }
+    );
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: { message: 'Method not allowed' } });
+    return;
+  }
+
+  if (!key) {
+    res.status(500).json({
+      error: { message: 'Gemini API Key is not configured on the server. Add GEMINI_API_KEY in Vercel → Settings → Environment Variables.' },
+    });
+    return;
+  }
+
+  const { model, contents, config: generationConfig } = req.body || {};
+  if (!ALLOWED_MODELS.has(model)) {
+    res.status(400).json({ error: { message: `Model not allowed: ${model}` } });
+    return;
+  }
+
+  try {
+    const r = await callGemini(key, model, contents, generationConfig);
+    const text = await r.text();
+    if (!r.ok) {
+      res.status(r.status).json({ error: { message: errorMessage(text).slice(0, 800) } });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.status(200).send(text);
+  } catch (err) {
+    res.status(502).json({ error: { message: String(err?.message || err) } });
+  }
+}

@@ -124,7 +124,7 @@ export default function SettingsDrawer({
                   setForm((f) => ({ ...f, geminiApiKey: e.target.value }));
                   setKeyTestResult(null);
                 }}
-                placeholder="AIzaSy... or AQ...."
+                placeholder="Leave empty to use the server key (all devices)"
                 className="flex-1 rounded-xl border border-white/10 bg-black/50 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-gold-400/60"
               />
               <button

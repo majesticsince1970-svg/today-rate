@@ -1,6 +1,5 @@
-import { getAppConfig } from './configStore';
-import { createGoogleGenAIClient, formatGeminiError } from './geminiService';
-import { imageUrlToBase64 } from '../utils/imageProcessing';
+import { formatGeminiError, generateGemini, isGeminiConfigured } from './geminiService';
+import { imageUrlToBase64, shrinkBase64ForAI } from '../utils/imageProcessing';
 
 export interface StudioThemeSpec {
   id: string;
@@ -106,15 +105,14 @@ export async function generateStudioStagedOrnament(
   ornament: StudioOrnamentInput,
   theme: StudioThemeSpec
 ): Promise<StudioStagingResult> {
-  const { geminiApiKey } = getAppConfig();
-  if (!geminiApiKey || geminiApiKey.includes('your_gemini_api_key')) {
+  if (!isGeminiConfigured()) {
     throw new Error(
-      'Gemini API Key is not configured. Open Settings and add your VITE_GEMINI_API_KEY to generate AI Studio backdrops.'
+      'Gemini API Key is not configured. Add GEMINI_API_KEY in Vercel (works on every device) or paste a key in Settings.'
     );
   }
 
-  const ai = createGoogleGenAIClient(geminiApiKey);
-  const { base64, mimeType } = await imageUrlToBase64(ornament.image_url);
+  const original = await imageUrlToBase64(ornament.image_url);
+  const { base64, mimeType } = await shrinkBase64ForAI(original.base64, original.mimeType, 1600);
   const standDescription = getStandDescriptionForCategory(ornament.category);
   const promptUsed = buildStudioStagingPrompt(ornament.category, theme);
 
@@ -127,7 +125,7 @@ export async function generateStudioStagedOrnament(
 
   for (const model of candidateModels) {
     try {
-      const response = await ai.models.generateContent({
+      const response: any = await generateGemini({
         model,
         contents: [
           {

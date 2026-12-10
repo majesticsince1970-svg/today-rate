@@ -25,10 +25,8 @@ export function getAppConfig() {
   }
 
   return {
-    geminiApiKey:
-      sanitizeSecret(saved.geminiApiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']) ||
-      sanitizeSecret(import.meta.env.VITE_GEMINI_API_KEY, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']) ||
-      '',
+    // Only the key pasted on THIS device. Leave empty to use the key stored on the server.
+    geminiApiKey: sanitizeSecret(saved.geminiApiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']) || '',
     supabaseUrl:
       sanitizeSecret(saved.supabaseUrl, ['VITE_SUPABASE_URL', 'SUPABASE_URL']) ||
       sanitizeSecret(import.meta.env.VITE_SUPABASE_URL, ['VITE_SUPABASE_URL', 'SUPABASE_URL']) ||
@@ -65,6 +63,47 @@ export function saveAppConfig(partial) {
   const next = { ...existing, ...cleaned };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   return getAppConfig();
+}
+
+/** Gemini key saved by hand in Settings on THIS device only (not the build-time env key). */
+export function getDeviceGeminiKey() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const saved = raw ? JSON.parse(raw) : {};
+    const k = sanitizeSecret(saved.geminiApiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']);
+    return k && !k.includes('your_gemini_api_key') ? k : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Gemini key baked in at build time (only used when the server proxy is unreachable, e.g. local dev). */
+export function getBuildGeminiKey() {
+  const k = sanitizeSecret(import.meta.env.VITE_GEMINI_API_KEY, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY']);
+  return k && !k.includes('your_gemini_api_key') ? k : '';
+}
+
+let serverGeminiConfigured = null; // null = unknown yet
+
+/** Ask the app's own server whether it holds a Gemini key (the key itself never leaves the server). */
+export async function refreshServerGeminiStatus() {
+  try {
+    const r = await fetch('/api/gemini', { cache: 'no-store' });
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.includes('application/json')) {
+      serverGeminiConfigured = false;
+    } else {
+      const j = await r.json();
+      serverGeminiConfigured = Boolean(j.configured);
+    }
+  } catch {
+    serverGeminiConfigured = false;
+  }
+  return serverGeminiConfigured;
+}
+
+export function isServerGeminiConfigured() {
+  return serverGeminiConfigured === true;
 }
 
 export function clearAppConfigOverrides() {
