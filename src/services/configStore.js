@@ -39,7 +39,7 @@ export function getAppConfig() {
     autoPickRandom: Boolean(saved.autoPickRandom),
     ornamentSource: saved.ornamentSource === 'mine' ? 'mine' : 'shop',
     shopBrand: ['vibe9', 'swa', 'mine'].includes(saved.shopBrand) ? saved.shopBrand : 'all',
-    aiOrnamentVideo: saved.aiOrnamentVideo !== false,
+    aiOrnamentVideo: saved.aiOrnamentVideo === true, // costs about $1 per new piece
     showItemPrice: saved.showItemPrice !== false,
   };
 }

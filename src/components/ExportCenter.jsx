@@ -58,7 +58,7 @@ export default function ExportCenter({
           </p>
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-stone-300">
             <input type="checkbox" checked={aiOrnamentVideo} disabled={generating} onChange={(e) => onToggleAiOrnamentVideo(e.target.checked)} className="h-4 w-4 accent-gold-400" />
-            Ornament turns in the video (Gemini, about $1 for each new piece)
+            Ornament turns in the video (Gemini, costs about $1 extra for each new piece)
           </label>
         </div>
 
