@@ -28,6 +28,7 @@ export default function PosterUploadPanel({
   geminiConnected,
   onOpenSettings,
   notify,
+  onRatesRead,
 }) {
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -67,7 +68,7 @@ export default function PosterUploadPanel({
         customMalayalamText: '',
       }));
       setExtractSuccess(true);
-      notify('Gold rates extracted cleanly by Gemini AI!', 'success');
+      onRatesRead(extracted);
     } catch (err) {
       setExtractError(err.message || 'Extraction failed. You can still edit rates manually.');
     } finally {

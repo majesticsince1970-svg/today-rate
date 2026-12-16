@@ -43,6 +43,7 @@ import {
 } from './services/supabaseService';
 import { fetchShopOrnaments } from './services/shopifyService';
 import { pickDailyOrnament } from './utils/formatters';
+import { rateProblem } from './utils/rateCheck';
 import { approxPriceToday, pickShopItemForDay } from './utils/shopPricing';
 import { loadImageForCanvas } from './utils/imageProcessing';
 import { exportStaticPoster, exportVideo, triggerFileDownload } from './engine/videoExporter';
@@ -66,6 +67,7 @@ export default function App() {
   const [selectedOrnament, setSelectedOrnament] = useState(SAMPLE_ORNAMENTS[0]);
   const [stagedStudioUrl, setStagedStudioUrl] = useState('');
   const [stagingStudio, setStagingStudio] = useState(false);
+  const [stagingFailed, setStagingFailed] = useState(false);
   const [autoStageOnSelect, setAutoStageOnSelect] = useState(true);
 
   const [autoPickRandom, setAutoPickRandom] = useState(() => getAppConfig().autoPickRandom);
@@ -243,6 +245,7 @@ export default function App() {
       const photoKey = `${ornament.id}::${theme.id}`;
       const stillShown = () => shownPhotoKeyRef.current === photoKey;
       setStagingStudio(true);
+      setStagingFailed(false);
 
       try {
         const result = await generateStudioStagedOrnament(ornament, theme);
@@ -280,6 +283,7 @@ export default function App() {
         }
       } catch (err) {
         if (reqId === stagingRequestIdRef.current) {
+          setStagingFailed(true);
           notify(err.message || 'AI Studio staging failed.', 'error');
         }
       } finally {
@@ -653,6 +657,25 @@ export default function App() {
   const handleGenerateAllAssets = () => generateAssets(['poster', ...VIDEO_FORMATS.map((f) => f.id)]);
   const handleGenerateSingleAsset = (id) => generateAssets([id]);
 
+  // Morning routine: once the association poster is read, the poster and both videos are made
+  // without another tap - unless the figures look misread.
+  const [autoMake, setAutoMake] = useState(false);
+  const handleRatesRead = (rates) => {
+    const problem = rateProblem(rates, rateHistory[0]);
+    if (problem) {
+      notify(`Please check the rates, then press "Make all files". ${problem}`, 'warning');
+      return;
+    }
+    notify('Rates read. The poster and videos are now being made.', 'success');
+    setAutoMake(true);
+  };
+  useEffect(() => {
+    if (!autoMake || generating || stagingStudio || !activeOrnamentImage) return;
+    if (!isAiStaged && geminiConnected && autoStageOnSelect && !stagingFailed) return; // photo still coming
+    setAutoMake(false);
+    handleGenerateAllAssets();
+  }, [autoMake, generating, stagingStudio, activeOrnamentImage, isAiStaged, stagingFailed]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleDownloadAll = () => {
     const list = [
       generatedAssets.poster,
@@ -745,6 +768,7 @@ export default function App() {
                   geminiConnected={geminiConnected}
                   onOpenSettings={() => setSettingsOpen(true)}
                   notify={notify}
+                  onRatesRead={handleRatesRead}
                 />
 
                 <ThemeAndBrandPanel

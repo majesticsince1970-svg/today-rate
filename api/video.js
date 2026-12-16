@@ -1,7 +1,8 @@
 // Gemini Omni: turns the studio photo into a short video of the ornament turning.
 // Same server-held key as /api/gemini.
 //
-//   POST /api/video { image, mimeType, prompt }  -> { file } once Google has made the video
+//   POST /api/video { image, mimeType, prompt, loop }  (loop: also end on that picture)
+//                                           -> { file } once Google has made the video
 //   GET  /api/video?file=ID                      -> { state } (ACTIVE when it can be fetched)
 //   GET  /api/video?file=ID&start=N              -> bytes N.. (max 3 MB; total in x-total-size)
 
@@ -13,7 +14,14 @@ const API = 'https://generativelanguage.googleapis.com/v1beta';
 const MODELS = ['gemini-omni-1.2-flash', 'gemini-omni-1.1-flash'];
 const CHUNK = 3 * 1024 * 1024; // Vercel limits each answer to about 4.5 MB
 
-async function makeVideo(key, { image, mimeType, prompt }) {
+async function makeVideo(key, { image, mimeType, prompt, loop }) {
+  const picture = { type: 'image', data: image, mime_type: mimeType };
+  const body = loop
+    ? { input: [picture, picture, { type: 'text', text: prompt }] } // first and last frame
+    : {
+        input: [picture, { type: 'text', text: prompt }],
+        generation_config: { video_config: { task: 'image_to_video' } },
+      };
   let last;
   for (const model of MODELS) {
     const r = await fetch(`${API}/interactions`, {
@@ -21,11 +29,9 @@ async function makeVideo(key, { image, mimeType, prompt }) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         model,
-        input: [
-          { type: 'image', data: image, mime_type: mimeType },
-          { type: 'text', text: prompt },
-        ],
-        generation_config: { video_config: { task: 'image_to_video' } },
+        ...body,
+        background: false,
+        stream: false,
         response_format: { type: 'video', aspect_ratio: '9:16', resolution: '1080p', delivery: 'uri' },
       }),
     });
@@ -59,12 +65,12 @@ export default async function handler(req, res) {
   }
   try {
     if (req.method === 'POST') {
-      const { image, mimeType, prompt } = req.body || {};
+      const { image, mimeType, prompt, loop } = req.body || {};
       if (!image || !prompt || !/^image\/(jpeg|png)$/.test(mimeType || '')) {
         res.status(400).json({ error: { message: 'image, mimeType and prompt are required.' } });
         return;
       }
-      res.status(200).json(await makeVideo(key, { image, mimeType, prompt }));
+      res.status(200).json(await makeVideo(key, { image, mimeType, prompt, loop }));
       return;
     }
 

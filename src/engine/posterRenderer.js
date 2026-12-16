@@ -278,11 +278,13 @@ export function renderStaticPosterFrame(
 
     if (isAiStaged) {
       // Full-bleed studio cover crop into top 58%, anchoring ornament naturally in upper center
+      // Tall studio photos have the piece in their middle; it goes to the same place as in the
+      // video, 560 px from the top
       const coverScale = Math.max(W / sw, topH / sh);
       const dw = sw * coverScale;
       const dh = sh * coverScale;
       const dx = (W - dw) / 2;
-      const dy = Math.min(0, (topH - dh) * 0.25);
+      const dy = sh > sw * 1.4 ? 560 - dh / 2 : Math.min(0, (topH - dh) * 0.25);
       ctx.drawImage(ornamentImage, dx, dy, dw, dh);
     } else {
       // Pre-staging fallback: smooth soft-vignette center presentation (never a harsh sticker cutout)

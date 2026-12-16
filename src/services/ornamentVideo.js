@@ -3,11 +3,11 @@ import { makeStoryFrame } from '../engine/videoRenderer';
 import { findDesignChange } from './geminiStudioStaging';
 
 const PROMPT = [
-  'Animate this photo into one calm luxury jewellery shot. The photo is the first frame.',
-  'The jewellery piece and its small velvet stand turn together, slowly and smoothly, like on a display turntable: about 35 degrees to one side, then back through the front to 35 degrees to the other side, then back to the front. The camera stays still. The soft studio light glides over the metal, giving gentle moving highlights and small natural sparkles on the stones.',
-  'The piece is a real product. Its design must stay exactly the same in every frame: same shape, number of parts, stones, enamel colours and metal colour. Nothing is added, removed, bent, opened or melted.',
-  'The piece stays fully in view, sharp and the same size, in the centre. The background stays the same plain colour.',
-  'Single unbroken shot of 8 seconds, no scene cuts, no zoom, no hands, no people, no text, no logos, no music, no dialogue.',
+  'One continuous luxury jewellery shot, 10 seconds, locked-off camera. The picture is both the first and the last frame.',
+  'The jewellery piece and its small round velvet stand rotate together on a hidden motorised turntable, clearly visible and smooth: first about 50 degrees to the left so we see the side, then back through the front to 50 degrees to the right, then back to the front, where it stops.',
+  'As it turns, studio light glides over the metal with bright moving highlights and small natural sparkles.',
+  'The piece is a real product: its design, number of parts, stones, enamel and metal colour stay exactly the same in every frame. It is always fully in view, sharp, centred and the same size. The plain backdrop does not change.',
+  'No zoom, no scene cuts, no hands, no people, no text, no logos, no music, no dialogue.',
 ].join('\n');
 
 const api = async (url, options) => {
@@ -56,6 +56,37 @@ async function sampleFrames(blob, fractions) {
   return out;
 }
 
+/** How much a frame differs from the first picture (0-255). Near 0: the piece did not turn. */
+async function difference(a, b) {
+  const pixels = async ({ base64, mimeType }) => {
+    const img = await loadImageForCanvas(`data:${mimeType};base64,${base64}`);
+    const canvas = document.createElement('canvas');
+    canvas.width = 90;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 90, 160);
+    return ctx.getImageData(0, 40, 90, 80).data; // the middle, where the piece is
+  };
+  const [p, q] = await Promise.all([pixels(a), pixels(b)]);
+  let sum = 0;
+  for (let i = 0; i < p.length; i += 4) sum += Math.abs(p[i] - q[i]);
+  return sum / (p.length / 4);
+}
+
+async function film(first, loop) {
+  const { file } = await (
+    await api('/api/video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: first.base64, mimeType: first.mimeType, prompt: PROMPT, loop }),
+    })
+  ).json();
+  const blob = await download(file);
+  const frames = await sampleFrames(blob, [0.2, 0.4, 0.6, 0.8, 0.97]);
+  const moved = Math.max(...(await Promise.all(frames.map((f) => difference(first, f)))));
+  return { blob, frames, turns: moved > 4 };
+}
+
 /**
  * Gemini video of the ornament turning, made from its studio photo. Throws when the design
  * changed on the way, so a wrong piece never reaches the video.
@@ -63,16 +94,11 @@ async function sampleFrames(blob, fractions) {
 export async function generateOrnamentClip(photoUrl, theme) {
   const frame = makeStoryFrame(await loadImageForCanvas(photoUrl), theme);
   const first = { mimeType: 'image/jpeg', base64: frame.toDataURL('image/jpeg', 0.93).split(',')[1] };
-  const { file } = await (
-    await api('/api/video', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: first.base64, mimeType: first.mimeType, prompt: PROMPT }),
-    })
-  ).json();
-  const blob = await download(file);
-  const problems = await Promise.all((await sampleFrames(blob, [0.25, 0.5, 0.75, 0.97])).map((f) => findDesignChange(first, f)));
+  let clip = await film(first, true);
+  if (!clip.turns) clip = await film(first, false);
+  if (!clip.turns) throw new Error('Gemini sent a video in which the ornament does not turn.');
+  const problems = await Promise.all(clip.frames.map((f) => findDesignChange(first, f, true)));
   const problem = problems.find(Boolean);
   if (problem) throw new Error(`Gemini changed the ornament in the video, so it is not used. ${problem}`);
-  return blob;
+  return clip.blob;
 }

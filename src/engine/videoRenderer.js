@@ -72,7 +72,7 @@ function drawBlurred(ctx, img, x, y, w, h) {
   ctx.drawImage(soft, x, y, w, h);
 }
 
-/** Extends the square studio photo to a full 1080x1920 story frame. Also Gemini's first frame. */
+/** The photo as a full 1080x1920 story frame. Also the first and last frame of Gemini's video. */
 export function makeStoryFrame(photo, theme) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
@@ -81,6 +81,13 @@ export function makeStoryFrame(photo, theme) {
   ctx.fillStyle = theme.primary;
   ctx.fillRect(0, 0, 1080, 1920);
   const [w, h] = sizeOf(photo);
+  if (h > w * 1.4) {
+    const scale = Math.max(1080 / w, 1920 / h);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(photo, (1080 - w * scale) / 2, (1920 - h * scale) / 2, w * scale, h * scale);
+    return canvas;
+  }
+  // Photos that are not tall yet: a square, extended above and below
   const side = Math.min(w, h);
   const [sq, sctx] = scratchCanvas('square', 1080, 1080);
   sctx.clearRect(0, 0, 1080, 1080);
