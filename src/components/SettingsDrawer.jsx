@@ -182,7 +182,7 @@ export default function SettingsDrawer({
                     Background MP3 Jingle
                   </p>
                   <p className="truncate text-[10px] text-stone-400">
-                    {brandAssets.audioName || 'Auto-muxed into all 3 exported videos'}
+                    {brandAssets.audioName || 'Auto-muxed into both videos'}
                   </p>
                 </div>
               </div>

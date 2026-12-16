@@ -4,6 +4,7 @@ import Header from './components/Header';
 import MobileBottomNav from './components/MobileBottomNav';
 import PosterUploadPanel from './components/PosterUploadPanel';
 import OrnamentManager from './components/OrnamentManager';
+import ShopOrnamentPanel from './components/ShopOrnamentPanel';
 import ThemeAndBrandPanel from './components/ThemeAndBrandPanel';
 import LivePreviewStudio from './components/LivePreviewStudio';
 import ExportCenter from './components/ExportCenter';
@@ -28,23 +29,25 @@ import {
   fetchBrandAssets,
   fetchDailyRates,
   fetchOrnaments,
+  fetchSavedClip,
+  fetchStudioPhotos,
   getCachedStagedUrl,
   stagedThemeKey,
   isSupabaseConfigured,
   removeBackgroundAudio,
+  saveClip,
   saveDailyRate,
   uploadBackgroundAudio,
   uploadBrandLogo,
   uploadOrnamentFile,
 } from './services/supabaseService';
+import { fetchShopOrnaments } from './services/shopifyService';
 import { pickDailyOrnament } from './utils/formatters';
+import { approxPriceToday, pickShopItemForDay } from './utils/shopPricing';
 import { loadImageForCanvas } from './utils/imageProcessing';
-import {
-  exportAnimatedVideo,
-  exportStaticPoster,
-  exportVideosBatch,
-  triggerFileDownload,
-} from './engine/videoExporter';
+import { exportStaticPoster, exportVideo, triggerFileDownload } from './engine/videoExporter';
+import { makeStoryFrame } from './engine/videoRenderer';
+import { generateOrnamentClip } from './services/ornamentVideo';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('studio');
@@ -69,6 +72,16 @@ export default function App() {
   const [shuffleSalt, setShuffleSalt] = useState(0);
   const [uploadingOrnaments, setUploadingOrnaments] = useState(false);
 
+  // Ornaments from the Majestic website (Shopify), with their price at today's rate
+  const [ornamentSource, setOrnamentSource] = useState(() => getAppConfig().ornamentSource);
+  const [shop, setShop] = useState({ items: [], websiteRate: 0, loading: true, error: '' });
+  const [shopBrand, setShopBrand] = useState(() => getAppConfig().shopBrand);
+  const [shopSkip, setShopSkip] = useState(0);
+  const [showItemPrice, setShowItemPrice] = useState(() => getAppConfig().showItemPrice);
+  const [studioPhotosReady, setStudioPhotosReady] = useState(false);
+  const sourceRef = useRef(ornamentSource);
+  sourceRef.current = ornamentSource;
+
   const [brandAssets, setBrandAssets] = useState({
     logoUrl: DEFAULT_BRAND_LOGO_URL,
     audioUrl: '',
@@ -85,12 +98,16 @@ export default function App() {
   const [loadedStagedOrnament, setLoadedStagedOrnament] = useState(null);
   const [loadedLogoImg, setLoadedLogoImg] = useState(null);
 
-  // Export state (1 Luxury Static Poster + 3 Cinematic 10-Second Videos)
+  // Gemini video of the ornament turning; belongs to one studio photo
+  const [clip, setClip] = useState(null); // { photoUrl, blob, url }
+  const [aiOrnamentVideo, setAiOrnamentVideo] = useState(() => getAppConfig().aiOrnamentVideo);
+  const [exportStatus, setExportStatus] = useState('');
+
+  // Export state (1 poster + story video + TV video)
   const [posterFormat, setPosterFormat] = useState('png');
   const [generatedAssets, setGeneratedAssets] = useState({
     poster: null,
     reel: null,
-    feed: null,
     landscape: null,
   });
   const [generating, setGenerating] = useState(false);
@@ -98,13 +115,13 @@ export default function App() {
   const [progressMap, setProgressMap] = useState({
     poster: 0,
     reel: 0,
-    feed: 0,
     landscape: 0,
   });
 
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const stagingRequestIdRef = useRef(0);
+  const shownPhotoKeyRef = useRef(''); // ornament + colour now on the poster
 
   const notify = useCallback((message, type = 'info') => {
     setToast({ message, type });
@@ -122,12 +139,14 @@ export default function App() {
         fetchOrnaments(),
         fetchBrandAssets(),
         fetchDailyRates(),
+        fetchStudioPhotos(),
       ]);
+      setStudioPhotosReady(true);
       setOrnaments(ornRes.items);
       setBrandAssets(brandRes);
       setRateHistory(historyRes);
 
-      if (ornRes.items.length > 0) {
+      if (sourceRef.current === 'mine' && ornRes.items.length > 0) {
         setSelectedOrnament((prev) => {
           if (autoPickRandom) {
             return pickDailyOrnament(ornRes.items, rateData.date, shuffleSalt) || ornRes.items[0];
@@ -149,12 +168,54 @@ export default function App() {
   }, [loadWorkspaceData]);
 
   useEffect(() => {
-    if (!autoPickRandom || ornaments.length === 0) return;
+    if (ornamentSource !== 'mine' || !autoPickRandom || ornaments.length === 0) return;
     const picked = pickDailyOrnament(ornaments, rateData.date, shuffleSalt);
     if (picked) {
       setSelectedOrnament(picked);
     }
-  }, [autoPickRandom, ornaments, rateData.date, shuffleSalt]);
+  }, [ornamentSource, autoPickRandom, ornaments, rateData.date, shuffleSalt]);
+
+  const loadShop = useCallback(async () => {
+    setShop((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const { items, websiteRate } = await fetchShopOrnaments();
+      setShop({ items, websiteRate, loading: false, error: '' });
+    } catch (err) {
+      setShop({ items: [], websiteRate: 0, loading: false, error: err.message });
+    }
+  }, []);
+
+  useEffect(() => {
+    loadShop();
+  }, [loadShop]);
+
+  // One list: website ornaments + the photos uploaded in this app
+  const allItems = useMemo(
+    () => [
+      ...shop.items,
+      ...ornaments
+        .filter((o) => !o.isSample)
+        .map((o) => ({ ...o, title: o.name, brand: 'mine', thumb_url: o.staged_url || o.image_url })),
+    ],
+    [shop.items, ornaments]
+  );
+
+  // One new piece per day from that list ("Next piece" moves on to the following one)
+  const poolKey = `${shop.loading || !studioPhotosReady}|${allItems.length}`;
+  useEffect(() => {
+    if (ornamentSource !== 'shop' || shop.loading || !studioPhotosReady) return;
+    const pool = allItems.filter((i) => shopBrand === 'all' || i.brand === shopBrand);
+    const picked = pickShopItemForDay(pool, new Date(), shopSkip);
+    if (picked) setSelectedOrnament(picked);
+    // poolKey, not allItems: saving a studio photo must not undo a piece chosen by hand
+  }, [ornamentSource, poolKey, shopBrand, shopSkip]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Name, weight and approximate price printed small on the poster and videos
+  const posterRateData = useMemo(() => {
+    if (!showItemPrice || !selectedOrnament?.isShop) return rateData;
+    const { price, weight } = approxPriceToday(selectedOrnament, rateData.rate_9k_1g, shop.websiteRate);
+    return { ...rateData, item: { name: selectedOrnament.name, code: selectedOrnament.code, price, weight } };
+  }, [rateData, selectedOrnament, showItemPrice, shop.websiteRate]);
 
   // Run Gemini AI Studio Product Photography Staging & Cache into Supabase Storage (ornament_gallery.staged_url)
   const runStudioStaging = useCallback(
@@ -179,14 +240,15 @@ export default function App() {
       }
 
       const reqId = ++stagingRequestIdRef.current;
+      const photoKey = `${ornament.id}::${theme.id}`;
+      const stillShown = () => shownPhotoKeyRef.current === photoKey;
       setStagingStudio(true);
 
       try {
         const result = await generateStudioStagedOrnament(ornament, theme);
-        if (reqId !== stagingRequestIdRef.current) return;
 
-        // Immediately display staged photograph on Canvas while caching to Supabase
-        setStagedStudioUrl(result.dataUrl);
+        // Show it only if this ornament is still on the poster; save it either way
+        if (stillShown()) setStagedStudioUrl(result.dataUrl);
 
         const persistedUrl = await cacheStagedOrnamentImage(
           ornament,
@@ -195,10 +257,9 @@ export default function App() {
           theme.id
         );
 
-        if (reqId !== stagingRequestIdRef.current) return;
-        setStagedStudioUrl(persistedUrl);
+        if (stillShown()) setStagedStudioUrl(persistedUrl);
 
-        // Update ornament record in state so cached staged_url is reused instantly for Poster & all 3 Videos
+        // Update ornament record in state so cached staged_url is reused instantly for the poster and both videos
         setOrnaments((prev) =>
           prev.map((o) =>
             o.id === ornament.id
@@ -212,10 +273,11 @@ export default function App() {
             : prev
         );
 
-        notify(
-          `Staged "${ornament.name}" on ${result.standDescription} & cached for instant Poster + 3-Video export!`,
-          'success'
-        );
+        if (result.designWarning) {
+          notify(`Please check the photo before posting. ${result.designWarning}`, 'warning');
+        } else {
+          notify(`Studio photo of "${ornament.name}" is ready. The design matches the original.`, 'success');
+        }
       } catch (err) {
         if (reqId === stagingRequestIdRef.current) {
           notify(err.message || 'AI Studio staging failed.', 'error');
@@ -231,17 +293,27 @@ export default function App() {
 
   // Sync cached staged URL when selected ornament or theme changes
   useEffect(() => {
+    shownPhotoKeyRef.current = selectedOrnament ? `${selectedOrnament.id}::${activeTheme.id}` : '';
     if (!selectedOrnament) {
       setStagedStudioUrl('');
-      return;
+      return undefined;
     }
     const cached = getCachedStagedUrl(selectedOrnament, activeTheme.id);
     setStagedStudioUrl(cached || '');
-  }, [selectedOrnament?.id, activeTheme.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The piece on the poster gets its studio photo by itself. The short wait means quickly
+    // tapping through pieces does not pay Gemini for each one.
+    if (cached || ornamentSource !== 'shop' || selectedOrnament.isSample || !studioPhotosReady || !geminiConnected || !autoStageOnSelect) {
+      return undefined;
+    }
+    const timer = setTimeout(() => runStudioStaging(selectedOrnament, activeTheme), 2500);
+    return () => clearTimeout(timer);
+  }, [selectedOrnament?.id, activeTheme.id, ornamentSource, studioPhotosReady, geminiConnected, autoStageOnSelect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load raw ornament image
   useEffect(() => {
     let cancelled = false;
+    setLoadedRawOrnament(null); // never show the last photo with the new ornament's price
     const url = selectedOrnament?.image_url || '';
     if (!url) {
       setLoadedRawOrnament(null);
@@ -262,6 +334,7 @@ export default function App() {
   // Load cached/generated AI Studio-staged photograph
   useEffect(() => {
     let cancelled = false;
+    setLoadedStagedOrnament(null);
     if (!stagedStudioUrl) {
       setLoadedStagedOrnament(null);
       return undefined;
@@ -297,7 +370,7 @@ export default function App() {
     };
   }, [brandAssets.logoUrl]);
 
-  // Shared cached studio image feeds BOTH the Static Poster AND all 3 Videos with zero re-API calls
+  // Shared cached studio image feeds BOTH the poster and both videos with zero re-API calls
   const isAiStaged = Boolean(loadedStagedOrnament);
   const activeOrnamentImage = isAiStaged ? loadedStagedOrnament : loadedRawOrnament;
 
@@ -311,7 +384,7 @@ export default function App() {
       setStagedStudioUrl(cached);
     } else {
       setStagedStudioUrl('');
-      if (autoStageOnSelect && !selectedOrnament.isSample && geminiConnected) {
+      if (autoStageOnSelect && !selectedOrnament.isSample && ornamentSource === 'mine' && geminiConnected) {
         runStudioStaging(selectedOrnament, nextTheme, { forceRegenerate: false });
       }
     }
@@ -336,6 +409,12 @@ export default function App() {
     } else if (switchToStudioToast) {
       notify(`Selected "${item.name}". Click "Generate Studio Backdrop" to stage on velvet.`, 'info');
     }
+  };
+
+  const handleSelectSource = (source) => {
+    setOrnamentSource(source);
+    saveAppConfig({ ornamentSource: source });
+    if (source === 'mine' && ornaments.length) handleSelectOrnament(ornaments[0]);
   };
 
   // Handlers: Ornaments Bulk Upload
@@ -419,7 +498,7 @@ export default function App() {
     try {
       const { audioUrl, audioName } = await uploadBackgroundAudio(file);
       setBrandAssets((prev) => ({ ...prev, audioUrl, audioName }));
-      notify(`Jingle "${audioName}" attached to all 3 cinematic videos!`, 'success');
+      notify(`Jingle "${audioName}" attached to both videos!`, 'success');
     } catch (err) {
       notify(err.message || 'Audio upload failed.', 'error');
     } finally {
@@ -488,7 +567,7 @@ export default function App() {
     setProgressMap((p) => ({ ...p, poster: 45 }));
     const poster = await exportStaticPoster({
       theme: activeTheme,
-      rateData,
+      rateData: posterRateData,
       ornamentImage: activeOrnamentImage,
       logoImage: loadedLogoImg,
       isAiStaged,
@@ -502,109 +581,82 @@ export default function App() {
     return poster;
   };
 
-  const handleGenerateAllAssets = async () => {
-    if (generating) return;
-    setGenerating(true);
-    setProgressMap({ poster: 0, reel: 0, feed: 0, landscape: 0 });
+  // The turning-ornament video for the photo on the poster: from this visit, from storage, or
+  // newly made by Gemini. Returns null (the still photo is used) when it cannot be had.
+  const getOrnamentClip = async () => {
+    if (!aiOrnamentVideo || !isAiStaged || !stagedStudioUrl) return null;
+    const photoUrl = stagedStudioUrl;
+    if (clip?.photoUrl === photoUrl) return clip.blob;
     try {
-      await renderPosterNow();
-
-      const videoIds = VIDEO_FORMATS.map((f) => f.id);
-      setActiveGeneratingIds(videoIds);
-
-      try {
-        const batchResults = await exportVideosBatch({
-          formatSpecs: VIDEO_FORMATS,
-          theme: activeTheme,
-          rateData,
-          ornamentImage: activeOrnamentImage,
-          logoImage: loadedLogoImg,
-          isAiStaged,
-          fps: config.exportFps || 30,
-          audioUrl: brandAssets.audioUrl,
-          onProgress: (id, pct) => {
-            setProgressMap((prev) => ({ ...prev, [id]: pct }));
-          },
-        });
-
-        setGeneratedAssets((prev) => {
-          for (const id of videoIds) revokeOldUrl(prev[id]);
-          return { ...prev, ...batchResults };
-        });
-      } catch {
-        for (const fmt of VIDEO_FORMATS) {
-          setActiveGeneratingIds([fmt.id]);
-          const vid = await exportAnimatedVideo({
-            formatSpec: fmt,
-            theme: activeTheme,
-            rateData,
-            ornamentImage: activeOrnamentImage,
-            logoImage: loadedLogoImg,
-            isAiStaged,
-            fps: config.exportFps || 30,
-            audioUrl: brandAssets.audioUrl,
-            onProgress: (pct) => setProgressMap((p) => ({ ...p, [fmt.id]: pct })),
-          });
-          setGeneratedAssets((prev) => {
-            revokeOldUrl(prev[fmt.id]);
-            return { ...prev, [fmt.id]: vid };
-          });
-        }
+      setExportStatus('Looking for the ornament video...');
+      let blob = await fetchSavedClip(photoUrl).catch(() => null);
+      if (!blob) {
+        setExportStatus('Gemini is filming the ornament. This takes 1-3 minutes, keep this page open.');
+        blob = await generateOrnamentClip(photoUrl, activeTheme);
+        saveClip(photoUrl, blob).catch((err) => console.warn('[ornament video]', err));
       }
-
-      notify(
-        'All 4 assets (1 Luxury Static Poster + 3 Cinematic 10s Videos) are ready!',
-        'success'
-      );
+      setClip({ photoUrl, blob, url: URL.createObjectURL(blob) });
+      return blob;
     } catch (err) {
-      notify(err.message || 'Asset rendering failed.', 'error');
+      notify(`The studio photo is used in the video instead. ${err.message}`, 'warning');
+      return null;
+    }
+  };
+
+  const renderVideoNow = async (formatSpec, clipBlob) => {
+    setActiveGeneratingIds([formatSpec.id]);
+    setExportStatus(`Making the ${formatSpec.name}...`);
+    const video = await exportVideo({
+      formatSpec,
+      theme: activeTheme,
+      rateData: posterRateData,
+      frame: makeStoryFrame(activeOrnamentImage, activeTheme),
+      clipBlob,
+      logoImage: loadedLogoImg,
+      fps: config.exportFps || 30,
+      audioUrl: brandAssets.audioUrl,
+      onProgress: (pct) => setProgressMap((p) => ({ ...p, [formatSpec.id]: pct })),
+    });
+    setGeneratedAssets((prev) => {
+      revokeOldUrl(prev[formatSpec.id]);
+      return { ...prev, [formatSpec.id]: video };
+    });
+  };
+
+  // ids: 'poster', 'reel', 'landscape'
+  const generateAssets = async (ids) => {
+    if (generating) return;
+    if (!activeOrnamentImage) {
+      notify('Please wait until the ornament photo has loaded.', 'warning');
+      return;
+    }
+    setGenerating(true);
+    setProgressMap((p) => ({ ...p, ...Object.fromEntries(ids.map((id) => [id, 0])) }));
+    try {
+      if (ids.includes('poster')) await renderPosterNow();
+      const formats = VIDEO_FORMATS.filter((f) => ids.includes(f.id));
+      if (formats.length) {
+        setActiveGeneratingIds([]);
+        const clipBlob = await getOrnamentClip();
+        for (const formatSpec of formats) await renderVideoNow(formatSpec, clipBlob);
+      }
+      notify('Ready to download.', 'success');
+    } catch (err) {
+      notify(err.message || 'Could not make the files.', 'error');
     } finally {
       setActiveGeneratingIds([]);
+      setExportStatus('');
       setGenerating(false);
     }
   };
 
-  const handleGenerateSingleAsset = async (assetId) => {
-    if (generating) return;
-    setGenerating(true);
-    try {
-      if (assetId === 'poster') {
-        await renderPosterNow();
-      } else {
-        const fmtSpec = VIDEO_FORMATS.find((f) => f.id === assetId);
-        if (fmtSpec) {
-          setActiveGeneratingIds([assetId]);
-          const vid = await exportAnimatedVideo({
-            formatSpec: fmtSpec,
-            theme: activeTheme,
-            rateData,
-            ornamentImage: activeOrnamentImage,
-            logoImage: loadedLogoImg,
-            isAiStaged,
-            fps: config.exportFps || 30,
-            audioUrl: brandAssets.audioUrl,
-            onProgress: (pct) => setProgressMap((p) => ({ ...p, [assetId]: pct })),
-          });
-          setGeneratedAssets((prev) => {
-            revokeOldUrl(prev[assetId]);
-            return { ...prev, [assetId]: vid };
-          });
-        }
-      }
-      notify('Asset rendered successfully!', 'success');
-    } catch (err) {
-      notify(err.message || 'Render failed.', 'error');
-    } finally {
-      setActiveGeneratingIds([]);
-      setGenerating(false);
-    }
-  };
+  const handleGenerateAllAssets = () => generateAssets(['poster', ...VIDEO_FORMATS.map((f) => f.id)]);
+  const handleGenerateSingleAsset = (id) => generateAssets([id]);
 
   const handleDownloadAll = () => {
     const list = [
       generatedAssets.poster,
       generatedAssets.reel,
-      generatedAssets.feed,
       generatedAssets.landscape,
     ].filter(Boolean);
 
@@ -617,6 +669,56 @@ export default function App() {
   };
 
   const generatedCount = Object.values(generatedAssets).filter(Boolean).length;
+
+  const sourceTabs = (
+    <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-black/30 p-1.5">
+      {[
+        ['shop', 'All ornaments'],
+        ['mine', 'Upload my photos'],
+      ].map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={ornamentSource === id}
+          onClick={() => handleSelectSource(id)}
+          className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
+            ornamentSource === id ? 'gold-btn' : 'text-stone-300 hover:bg-white/5'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const shopPanel = (
+    <ShopOrnamentPanel
+      items={allItems}
+      loading={shop.loading}
+      error={shop.error}
+      onRetry={loadShop}
+      rate9k={rateData.rate_9k_1g}
+      websiteRate={shop.websiteRate}
+      brand={shopBrand}
+      onBrandChange={(b) => {
+        setShopBrand(b);
+        saveAppConfig({ shopBrand: b });
+      }}
+      selectedOrnament={selectedOrnament}
+      onSelect={setSelectedOrnament}
+      onShuffle={() => setShopSkip((n) => n + 1)}
+      showPrice={showItemPrice}
+      onToggleShowPrice={(on) => {
+        setShowItemPrice(on);
+        saveAppConfig({ showItemPrice: on });
+      }}
+      autoStage={autoStageOnSelect}
+      onToggleAutoStage={setAutoStageOnSelect}
+      stagingStudio={stagingStudio}
+      hasStudioPhoto={Boolean(stagedStudioUrl)}
+      onGenerate={() => runStudioStaging(selectedOrnament, activeTheme, { forceRegenerate: true })}
+    />
+  );
 
   return (
     <div className="min-h-screen bg-[#090A0D] pb-24 text-stone-100 md:pb-10">
@@ -656,7 +758,9 @@ export default function App() {
                   uploadingBrand={uploadingBrand}
                 />
 
-                <OrnamentManager
+                {sourceTabs}
+{ornamentSource === 'shop' ? shopPanel : (
+<OrnamentManager
                   ornaments={ornaments}
                   selectedOrnament={selectedOrnament}
                   onSelectOrnament={(item) => handleSelectOrnament(item, false)}
@@ -677,18 +781,20 @@ export default function App() {
                   onResetToOriginal={() => setStagedStudioUrl('')}
                   compact
                 />
+)}
               </div>
 
               <div className="space-y-5 xl:col-span-7">
                 <div className="space-y-5 xl:sticky xl:top-20">
                   <LivePreviewStudio
                     theme={activeTheme}
-                    rateData={rateData}
+                    rateData={posterRateData}
                     ornamentImage={activeOrnamentImage}
                     logoImage={loadedLogoImg}
                     isAiStaged={isAiStaged}
                     stagingStudio={stagingStudio}
                     audioUrl={brandAssets.audioUrl}
+                    clipUrl={clip && clip.photoUrl === stagedStudioUrl ? clip.url : ''}
                   />
 
                   <ExportCenter
@@ -698,7 +804,12 @@ export default function App() {
                     activeGeneratingIds={activeGeneratingIds}
                     posterFormat={posterFormat}
                     setPosterFormat={setPosterFormat}
-                    exportFps={config.exportFps || 30}
+                    status={exportStatus}
+                    aiOrnamentVideo={aiOrnamentVideo}
+                    onToggleAiOrnamentVideo={(on) => {
+                      setAiOrnamentVideo(on);
+                      saveAppConfig({ aiOrnamentVideo: on });
+                    }}
                     hasAudio={Boolean(brandAssets.audioUrl)}
                     onGenerateAll={handleGenerateAllAssets}
                     onGenerateSingle={handleGenerateSingleAsset}
@@ -711,7 +822,8 @@ export default function App() {
         )}
 
         {activeTab === 'ornaments' && (
-          <OrnamentManager
+          <div className="space-y-4">{sourceTabs}{ornamentSource === 'shop' ? shopPanel : (
+<OrnamentManager
             ornaments={ornaments}
             selectedOrnament={selectedOrnament}
             onSelectOrnament={(item) => handleSelectOrnament(item, true)}
@@ -731,6 +843,7 @@ export default function App() {
             }
             onResetToOriginal={() => setStagedStudioUrl('')}
           />
+)}</div>
         )}
 
         {activeTab === 'exports' && (
@@ -742,7 +855,12 @@ export default function App() {
               activeGeneratingIds={activeGeneratingIds}
               posterFormat={posterFormat}
               setPosterFormat={setPosterFormat}
-              exportFps={config.exportFps || 30}
+              status={exportStatus}
+              aiOrnamentVideo={aiOrnamentVideo}
+              onToggleAiOrnamentVideo={(on) => {
+                setAiOrnamentVideo(on);
+                saveAppConfig({ aiOrnamentVideo: on });
+              }}
               hasAudio={Boolean(brandAssets.audioUrl)}
               onGenerateAll={handleGenerateAllAssets}
               onGenerateSingle={handleGenerateSingleAsset}
@@ -750,12 +868,13 @@ export default function App() {
             />
             <LivePreviewStudio
               theme={activeTheme}
-              rateData={rateData}
+              rateData={posterRateData}
               ornamentImage={activeOrnamentImage}
               logoImage={loadedLogoImg}
               isAiStaged={isAiStaged}
               stagingStudio={stagingStudio}
               audioUrl={brandAssets.audioUrl}
+              clipUrl={clip && clip.photoUrl === stagedStudioUrl ? clip.url : ''}
             />
           </div>
         )}

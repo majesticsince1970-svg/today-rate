@@ -63,12 +63,7 @@ function attachText(data) {
  * Call Gemini through this app's own server (/api/gemini). The server holds the key,
  * so this works the same on every phone and computer.
  */
-async function generateViaServer({ model, contents, config }) {
-  // Vercel limits a response to ~4.5 MB, so ask for 1K images through the server.
-  let cfg = config;
-  if (cfg?.imageConfig?.imageSize === '2K') {
-    cfg = { ...cfg, imageConfig: { ...cfg.imageConfig, imageSize: '1K' } };
-  }
+async function generateViaServer({ model, contents, config: cfg }) {
   let r;
   try {
     r = await fetch('/api/gemini', {

@@ -19,7 +19,9 @@ export default function ExportCenter({
   activeGeneratingIds,
   posterFormat,
   setPosterFormat,
-  exportFps,
+  status,
+  aiOrnamentVideo,
+  onToggleAiOrnamentVideo,
   hasAudio,
   onGenerateAll,
   onGenerateSingle,
@@ -30,15 +32,15 @@ export default function ExportCenter({
   const cards = [
     {
       id: 'poster',
-      title: 'Luxury Static Poster',
-      subtitle: '1080×1920 • Top 58% AI Studio + 28% Logo',
+      title: 'Poster',
+      subtitle: '1080×1920 picture',
       kind: 'image',
       asset: generatedAssets.poster,
     },
     ...VIDEO_FORMATS.map((fmt) => ({
       id: fmt.id,
       title: fmt.name,
-      subtitle: `${fmt.aspectLabel} • ${fmt.styleLabel}`,
+      subtitle: fmt.note,
       kind: 'video',
       formatSpec: fmt,
       asset: generatedAssets[fmt.id],
@@ -50,16 +52,14 @@ export default function ExportCenter({
       {/* Top Action Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
-            Module D • 1 Static Poster + 3 Cinematic 10-Second Videos
-          </span>
-          <h2 className="font-serif text-xl font-bold text-stone-100">
-            Generate &amp; Export Today&apos;s Assets
-          </h2>
+          <h2 className="font-serif text-xl font-bold text-stone-100">Today&apos;s Files</h2>
           <p className="mt-0.5 text-xs text-stone-400">
-            Simultaneous 10s export ({exportFps}fps, 3D logo finale
-            {hasAudio ? ' + MP3 Audio Jingle Attached' : ', Silent Canvas Export'})
+            {status || `Poster, story video and TV video${hasAudio ? ', with your music' : ''}.`}
           </p>
+          <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-stone-300">
+            <input type="checkbox" checked={aiOrnamentVideo} disabled={generating} onChange={(e) => onToggleAiOrnamentVideo(e.target.checked)} className="h-4 w-4 accent-gold-400" />
+            Ornament turns in the video (Gemini, about $1 for each new piece)
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -91,7 +91,7 @@ export default function ExportCenter({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            {generating ? 'Rendering 10s Suite...' : "Generate Today's Assets"}
+            {generating ? 'Working...' : 'Make all files'}
           </button>
 
           {readyCount > 0 && (
@@ -108,8 +108,8 @@ export default function ExportCenter({
         </div>
       </div>
 
-      {/* 4 Output Asset Cards */}
-      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Output cards */}
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 xl:grid-cols-3">
         {cards.map((card) => {
           const progress = progressMap[card.id] || 0;
           const isRenderingThis = activeGeneratingIds.includes(card.id);
@@ -145,8 +145,8 @@ export default function ExportCenter({
                     )}
                     <p className="text-[11px] font-medium">
                       {isRenderingThis
-                        ? `Recording ${progress}%...`
-                        : 'Click Generate to render'}
+                        ? `Making ${progress}%...`
+                        : 'Not made yet'}
                     </p>
                   </div>
                 )}
@@ -155,7 +155,7 @@ export default function ExportCenter({
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
                     <Loader2 className="h-7 w-7 animate-spin text-gold-300" />
                     <p className="mt-2 text-xs font-bold text-gold-100">
-                      Recording {progress}%
+                      Making {progress}%
                     </p>
                     <div className="mt-2 h-1.5 w-36 overflow-hidden rounded-full bg-white/10">
                       <div

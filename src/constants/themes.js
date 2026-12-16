@@ -201,36 +201,19 @@ export const ORNAMENT_CATEGORIES = [
 export const VIDEO_FORMATS = [
   {
     id: 'reel',
-    key: '9:16',
-    name: 'Instagram Reel / Story',
-    shortName: '9:16 Reel',
+    name: 'Story Video',
     width: 1080,
     height: 1920,
-    aspectLabel: '9:16 • 1080×1920',
-    styleLabel: 'Glassmorphism & Sparkle • 10s',
-    filenamePrefix: 'Majestic-Reel-9x16',
-  },
-  {
-    id: 'feed',
-    key: '4:5',
-    name: 'Portrait Feed Post',
-    shortName: '4:5 Feed',
-    width: 1080,
-    height: 1350,
-    aspectLabel: '4:5 • 1080×1350',
-    styleLabel: 'Glassmorphism & Sparkle • 10s',
-    filenamePrefix: 'Majestic-Feed-4x5',
+    note: 'Instagram / WhatsApp story • 1080×1920 • 15s',
+    filenamePrefix: 'Majestic-Story',
   },
   {
     id: 'landscape',
-    key: '16:9',
-    name: 'Landscape LED Wall / YouTube',
-    shortName: '16:9 LED Wall',
+    name: 'Outdoor TV Video',
     width: 1920,
     height: 1080,
-    aspectLabel: '16:9 • 1920×1080',
-    styleLabel: 'High-Contrast LED Wall • 10s',
-    filenamePrefix: 'Majestic-LED-16x9',
+    note: 'Landscape TV • 1920×1080 • 15s',
+    filenamePrefix: 'Majestic-TV',
   },
 ];
 
@@ -247,8 +230,6 @@ export const BRAND_INFO = {
   squareBoxHex: '#0E3B2C',
   squareBorderHex: '#D4A359',
 };
-
-export const ANIMATION_DURATION = 10.0; // Upgraded to 10-second cinematic choreography
 
 function svgToDataUrl(svg) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.trim())}`;

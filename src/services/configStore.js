@@ -37,6 +37,10 @@ export function getAppConfig() {
       '',
     exportFps: Number(saved.exportFps) === 60 ? 60 : 30,
     autoPickRandom: Boolean(saved.autoPickRandom),
+    ornamentSource: saved.ornamentSource === 'mine' ? 'mine' : 'shop',
+    shopBrand: ['vibe9', 'swa', 'mine'].includes(saved.shopBrand) ? saved.shopBrand : 'all',
+    aiOrnamentVideo: saved.aiOrnamentVideo !== false,
+    showItemPrice: saved.showItemPrice !== false,
   };
 }
 

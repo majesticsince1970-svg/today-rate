@@ -7,7 +7,7 @@ const LOCAL_ORNAMENTS_KEY = 'majestic_local_ornaments_v1';
 const LOCAL_STAGED_CACHE_KEY = 'majestic_staged_cache_v2';
 
 // Bump when the AI studio photo style changes so older cut-out style images are regenerated.
-export const STAGING_STYLE_VERSION = 'v2';
+export const STAGING_STYLE_VERSION = 'v3';
 export function stagedThemeKey(themeId) {
   return `${themeId}-${STAGING_STYLE_VERSION}`;
 }
@@ -69,8 +69,73 @@ function readFileAsDataUrl(file) {
 }
 
 // ---------- Staged Studio Image Cache Helpers ----------
+// Studio photos already made, shared by all devices: "itemId::themeKey" -> url
+const studioPhotos = new Map();
+
+export async function fetchStudioPhotos() {
+  const client = getSupabaseClient();
+  if (!client) return;
+  const { data, error } = await client
+    .from('studio_photos')
+    .select('item_key, theme_key, url')
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) {
+    console.warn('[studio photos]', error.message);
+    return;
+  }
+  for (const row of data) studioPhotos.set(`${row.item_key}::${row.theme_key}`, row.url);
+}
+
+// Gemini ornament videos, remembered per studio photo: a new photo needs a new video
+const CLIPS_KEPT = 10; // each is ~10-20 MB, so only the newest stay in storage
+const photoName = (photoUrl) => (photoUrl.startsWith('http') ? photoUrl.split('/').pop().split('?')[0] : '');
+
+export async function fetchSavedClip(photoUrl) {
+  const url = studioPhotos.get(`${photoName(photoUrl)}::clip`);
+  if (!url) return null;
+  const r = await fetch(url);
+  return r.ok ? r.blob() : null; // already cleared from storage
+}
+
+export async function saveClip(photoUrl, blob) {
+  const client = getSupabaseClient();
+  const name = photoName(photoUrl);
+  if (!client || !name) return;
+  const bucket = client.storage.from(BUCKET_NAME);
+  const path = `clips/${Date.now()}.mp4`;
+  const { error } = await bucket.upload(path, blob, { contentType: 'video/mp4', cacheControl: '86400' });
+  if (error) {
+    console.warn('[ornament video]', error.message);
+    return;
+  }
+  const url = bucket.getPublicUrl(path).data.publicUrl;
+  await client.from('studio_photos').upsert({ item_key: name, theme_key: 'clip', url });
+  studioPhotos.set(`${name}::clip`, url);
+
+  const { data: files } = await bucket.list('clips', { limit: 100, sortBy: { column: 'name', order: 'desc' } });
+  const old = (files || []).slice(CLIPS_KEPT).map((f) => `clips/${f.name}`);
+  if (old.length) await bucket.remove(old);
+}
+
+/** AI photos arrive as ~5 MB PNG; JPEG keeps the Supabase storage small. */
+async function toJpeg(blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    canvas.getContext('2d').drawImage(bmp, 0, 0);
+    return (await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))) || blob;
+  } catch {
+    return blob;
+  }
+}
+
 export function getCachedStagedUrl(ornament, themeId) {
   if (!ornament) return '';
+  const shared = studioPhotos.get(`${ornament.id}::${stagedThemeKey(themeId)}`);
+  if (shared) return shared;
   // 1. Check Supabase DB staged_url if it matches the requested theme (or theme not restricted)
   if (ornament.staged_url && ornament.staged_theme_id === stagedThemeKey(themeId)) {
     return ornament.staged_url;
@@ -94,11 +159,12 @@ function setLocalStagedCache(ornamentId, themeId, url) {
 /**
  * Cache an AI studio-staged photograph into Supabase Storage (`staged/...`)
  * and persist its public URL in `ornament_gallery.staged_url` (+ `staged_theme_id`)
- * so the Static Poster and all 3 Videos load it instantly without re-calling Gemini.
+ * so the Static Poster and both videos load it instantly without re-calling Gemini.
  */
-export async function cacheStagedOrnamentImage(ornament, stagedBlob, dataUrl, themeId) {
+export async function cacheStagedOrnamentImage(ornament, originalBlob, dataUrl, themeId) {
   if (!ornament) return dataUrl;
   const client = getSupabaseClient();
+  const stagedBlob = await toJpeg(originalBlob);
 
   // For local/sample ornaments or unconfigured Supabase, cache locally
   if (!client || ornament.isSample || ornament.isLocal) {
@@ -132,6 +198,17 @@ export async function cacheStagedOrnamentImage(ornament, stagedBlob, dataUrl, th
 
   const { data: pubData } = client.storage.from(BUCKET_NAME).getPublicUrl(storagePath);
   const publicUrl = pubData.publicUrl;
+
+  const { error: shareErr } = await client
+    .from('studio_photos')
+    .upsert({ item_key: ornament.id, theme_key: stagedThemeKey(themeId), url: publicUrl });
+  if (shareErr) console.warn('[studio photos]', shareErr.message);
+  studioPhotos.set(`${ornament.id}::${stagedThemeKey(themeId)}`, publicUrl);
+
+  if (ornament.isShop) {
+    setLocalStagedCache(ornament.id, themeId, publicUrl);
+    return publicUrl;
+  }
 
   // Update ornament_gallery.staged_url (and staged_theme_id if column exists)
   const { error: updateErr } = await client

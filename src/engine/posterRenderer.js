@@ -1,7 +1,8 @@
 import { BRAND_INFO } from '../constants/themes';
 import { buildMalayalamStatusText, formatINR } from '../utils/formatters';
+import { drawItemTag } from './itemCaption';
 
-function hexToRgba(hex, alpha) {
+export function hexToRgba(hex, alpha) {
   const clean = String(hex || '#0A3622').replace('#', '');
   const full =
     clean.length === 3
@@ -328,6 +329,29 @@ export function renderStaticPosterFrame(
   ctx.fillStyle = theme.primary;
   ctx.fillRect(0, fadeEndY, W, H - fadeEndY);
 
+  drawPosterDetails(ctx, { W, H, theme, rateData, logoImage });
+
+  // Ornament name, design number and approximate price: top-left of the photo, below the
+  // strip that Instagram and WhatsApp cover in a story
+  drawItemTag(ctx, rateData.item, { x: 48, y: 190, theme });
+}
+
+/**
+ * The lettering of the poster in six parts: heading, date, 22K box, 18K/9K, Malayalam line,
+ * footer. `reveal(part)` (0-1) lets the story video bring them in one by one.
+ */
+export function drawPosterDetails(ctx, { W, H, theme, rateData, logoImage, reveal = () => 1 }) {
+  const isLight = theme.mode === 'light';
+  const section = (part, draw) => {
+    const p = reveal(part);
+    if (p <= 0.003) return;
+    ctx.save();
+    ctx.globalAlpha *= p;
+    ctx.translate(0, (1 - p) * 46);
+    draw();
+    ctx.restore();
+  };
+
   // 4. Adaptive Color Tokens (Light Mode vs Dark Mode)
   const headingColor = isLight ? theme.textPrimary : '#FFFFFF';
   const rateNumberColor = isLight ? theme.textPrimary : '#FFFFFF';
@@ -342,6 +366,7 @@ export function renderStaticPosterFrame(
 
   const cx = W / 2;
 
+  section(0, () => {
   // ---- HEADER: "TODAY'S GOLD RATE" in wide-tracked Cinzel Serif ----
   ctx.save();
   ctx.font = `700 50px "Cinzel", "Playfair Display", Georgia, serif`;
@@ -354,7 +379,9 @@ export function renderStaticPosterFrame(
   }
   drawTrackedText(ctx, "TODAY'S GOLD RATE", cx, 1086, 6);
   ctx.restore();
+  });
 
+  section(1, () => {
   // ---- DATE BADGE: Framed Ornamental Bracket Box ----
   {
     const boxW = 430;
@@ -412,7 +439,9 @@ export function renderStaticPosterFrame(
     drawTrackedText(ctx, String(rateData.date || '').toUpperCase(), cx, by + boxH / 2 + 1, 3.5);
     ctx.restore();
   }
+  });
 
+  section(2, () => {
   // ---- 22K HIGHLIGHT BOX: Two-Column Split Box with Thin Metallic Borders ----
   {
     const bx = 72;
@@ -464,17 +493,19 @@ export function renderStaticPosterFrame(
     ctx.fillText('1 GRAM', leftCx, by + 62);
     ctx.fillText('8 GRAM', rightCx, by + 62);
 
-    ctx.font = `800 66px "Playfair Display", Georgia, serif`;
+    ctx.font = `800 74px "Plus Jakarta Sans", sans-serif`;
     ctx.fillStyle = rateNumberColor;
     ctx.fillText(`₹${formatINR(rateData.rate_22k_1g)}`, leftCx, by + 132, bw * 0.44);
     ctx.fillText(`₹${formatINR(rateData.rate_22k_8g)}`, rightCx, by + 132, bw * 0.44);
     ctx.restore();
   }
+  });
 
+  section(3, () => {
   // ---- SUB-RATES: 18K & 9K Centered Below ----
   {
     ctx.save();
-    ctx.font = `700 28px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `800 31px "Plus Jakarta Sans", sans-serif`;
     ctx.fillStyle = subTextColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -484,7 +515,9 @@ export function renderStaticPosterFrame(
     ctx.fillText(subLine, cx, 1456, W - 120);
     ctx.restore();
   }
+  });
 
+  section(4, () => {
   // ---- MALAYALAM TREND LINE ----
   {
     const malText =
@@ -547,7 +580,9 @@ export function renderStaticPosterFrame(
     ctx.fillText(fullMal, cx, py + 2, pillW - 28);
     ctx.restore();
   }
+  });
 
+  section(5, () => {
   // ---- FOOTER SEPARATOR HAIRLINE ----
   ctx.save();
   ctx.strokeStyle = isLight ? 'rgba(138, 94, 20, 0.28)' : 'rgba(232, 197, 99, 0.32)';
@@ -618,4 +653,5 @@ export function renderStaticPosterFrame(
 
     ctx.restore();
   }
+  });
 }

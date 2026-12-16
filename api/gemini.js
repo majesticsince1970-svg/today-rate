@@ -30,11 +30,11 @@ function clean(raw) {
     .replace(/\s+/g, '');
 }
 
-function serverKey() {
+export function serverKey() {
   return clean(process.env.GEMINI_API_KEY) || clean(process.env.VITE_GEMINI_API_KEY);
 }
 
-function sameSite(req) {
+export function sameSite(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host || '';
   const origin = req.headers.origin || req.headers.referer || '';
   if (!origin) return true; // same-origin GET requests may omit it
@@ -72,7 +72,21 @@ async function callGemini(key, model, contents, generationConfig) {
   return new Response(firstText, { status: first.status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function errorMessage(text) {
+// Image models also send drafts and very large "thought" data. Keep only the finished picture
+// and text: a 2K photo is then ~3 MB instead of ~8 MB, inside Vercel's response limit.
+export function trimImageResponse(text) {
+  const j = JSON.parse(text);
+  const candidates = (j.candidates || []).map((c) => {
+    const parts = (c.content?.parts || []).filter((p) => !p.thought);
+    const image = parts.filter((p) => p.inlineData).pop();
+    const words = parts.filter((p) => p.text).map((p) => ({ text: p.text }));
+    const kept = image ? [...words, { inlineData: image.inlineData }] : words;
+    return { finishReason: c.finishReason, content: { role: 'model', parts: kept } };
+  });
+  return JSON.stringify({ candidates });
+}
+
+export function errorMessage(text) {
   try {
     const j = JSON.parse(text);
     const e = j?.error || {};
@@ -148,7 +162,7 @@ export default async function handler(req, res) {
       return;
     }
     res.setHeader('Content-Type', 'application/json');
-    res.status(200).send(text);
+    res.status(200).send(model.includes('image') ? trimImageResponse(text) : text);
   } catch (err) {
     res.status(502).json({ error: { message: String(err?.message || err) } });
   }
