@@ -141,12 +141,15 @@ function drawStoryRates(ctx, { W, H, t, theme, rateData, frame, logoImage }) {
   }
   // As the picture rises, its lower edge melts into the colour of the day
   if (move > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, move * 12);
     const edge = H - 400 * move;
-    const melt = ctx.createLinearGradient(0, edge - 420 * move, 0, edge - 12);
+    const melt = ctx.createLinearGradient(0, edge - 160 - 260 * move, 0, edge - 12);
     melt.addColorStop(0, hexToRgba(theme.primary, 0));
     melt.addColorStop(1, theme.primary);
     ctx.fillStyle = melt;
-    ctx.fillRect(0, edge - 420 * move, W, H);
+    ctx.fillRect(0, edge - 160 - 260 * move, W, H);
+    ctx.restore();
   }
   // Same fade into the colour of the day as on the poster
   const fade = ctx.createLinearGradient(0, H * 0.42, 0, H * 0.565);
