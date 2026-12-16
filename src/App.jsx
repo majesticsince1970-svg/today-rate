@@ -216,7 +216,7 @@ export default function App() {
   const posterRateData = useMemo(() => {
     if (!showItemPrice || !selectedOrnament?.isShop) return rateData;
     const { price, weight } = approxPriceToday(selectedOrnament, rateData.rate_9k_1g, shop.websiteRate);
-    return { ...rateData, item: { name: selectedOrnament.name, code: selectedOrnament.code, price, weight } };
+    return { ...rateData, item: { name: selectedOrnament.name, category: selectedOrnament.category, code: selectedOrnament.code, price, weight } };
   }, [rateData, selectedOrnament, showItemPrice, shop.websiteRate]);
 
   // Run Gemini AI Studio Product Photography Staging & Cache into Supabase Storage (ornament_gallery.staged_url)

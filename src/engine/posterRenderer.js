@@ -1,6 +1,6 @@
 import { BRAND_INFO } from '../constants/themes';
 import { buildMalayalamStatusText, formatINR } from '../utils/formatters';
-import { drawItemTag } from './itemCaption';
+import { drawItemTag, tagTop } from './itemCaption';
 
 export function hexToRgba(hex, alpha) {
   const clean = String(hex || '#0A3622').replace('#', '');
@@ -335,7 +335,7 @@ export function renderStaticPosterFrame(
 
   // Ornament name, design number and approximate price: top-left of the photo, below the
   // strip that Instagram and WhatsApp cover in a story
-  drawItemTag(ctx, rateData.item, { x: 48, y: 190, theme });
+  drawItemTag(ctx, rateData.item, { x: 48, y: tagTop(rateData.item), theme });
 }
 
 /**

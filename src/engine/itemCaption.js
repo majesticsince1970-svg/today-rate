@@ -3,6 +3,12 @@ import { formatINR } from '../utils/formatters';
 const FONT = '"Plus Jakarta Sans", sans-serif';
 
 /**
+ * Where the tag goes on the poster photo: necklaces and pendants reach the upper left corner,
+ * so there it sits lower down, beside the neck; every other piece leaves the top corner free.
+ */
+export const tagTop = (item) => (/necklace|pendant|chain|bridal/i.test(item?.category || '') ? 800 : 190);
+
+/**
  * Small tag about the ornament, at the side of the photo and well away from the gold rates:
  * name, design number / weight, approximate price. `x`,`y` is its top-left corner.
  */

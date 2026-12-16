@@ -8,7 +8,7 @@
 // otherwise the studio photo prepared by makeStoryFrame().
 import { BRAND_INFO } from '../constants/themes';
 import { buildMalayalamStatusText, formatINR } from '../utils/formatters';
-import { drawItemTag } from './itemCaption';
+import { drawItemTag, tagTop } from './itemCaption';
 import { drawPhoneIcon, drawPosterDetails, drawRoundedRect, drawTrackedText, hexToRgba } from './posterRenderer';
 
 export const VIDEO_SECONDS = 15;
@@ -170,7 +170,9 @@ function drawStoryRates(ctx, { W, H, t, theme, rateData, frame, logoImage }) {
   ctx.restore();
 
   drawSparkles(ctx, W, H, t, 26, theme.mode === 'light' ? '#B8862F' : '#FFE9B0');
-  drawItemTag(ctx, rateData.item, { x: 48, y: 190, theme, alpha: easeOut(phase(t, 1.4, 2.2)) });
+  const tagY = tagTop(rateData.item);
+  // The lower tag moves up together with the picture
+  drawItemTag(ctx, rateData.item, { x: 48, y: tagY > 400 ? tagY + 400 * (1 - move) : tagY, theme, alpha: easeOut(phase(t, 1.4, 2.2)) });
 
   const starts = [4.4, 4.8, 5.3, 5.9, 6.4, 6.9];
   drawPosterDetails(ctx, {
