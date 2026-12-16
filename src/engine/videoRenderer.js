@@ -125,7 +125,7 @@ function drawSparkles(ctx, W, H, t, count, colour) {
 
 function drawStoryRates(ctx, { W, H, t, theme, rateData, frame, logoImage }) {
   const move = easeInOut(phase(t, 3.6, 4.9));
-  const enter = easeOut(phase(t, 0, 0.9));
+  const enter = mix(0.6, 1, easeOut(phase(t, 0, 0.7))); // never an empty first picture
   const zoom = mix(1.1, 1.02, easeOut(phase(t, 0, 3.6))) + 0.02 * phase(t, 4.9, ORNAMENT_SECONDS);
 
   ctx.fillStyle = theme.primary;
@@ -138,6 +138,15 @@ function drawStoryRates(ctx, { W, H, t, theme, rateData, frame, logoImage }) {
     // The piece is in the middle of the frame; it rises to the poster's photo position
     ctx.drawImage(frame, (W - w) / 2, (H - h) / 2 - 400 * move, w, h);
     ctx.restore();
+  }
+  // As the picture rises, its lower edge melts into the colour of the day
+  if (move > 0) {
+    const edge = H - 400 * move;
+    const melt = ctx.createLinearGradient(0, edge - 420 * move, 0, edge - 12);
+    melt.addColorStop(0, hexToRgba(theme.primary, 0));
+    melt.addColorStop(1, theme.primary);
+    ctx.fillStyle = melt;
+    ctx.fillRect(0, edge - 420 * move, W, H);
   }
   // Same fade into the colour of the day as on the poster
   const fade = ctx.createLinearGradient(0, H * 0.42, 0, H * 0.565);
@@ -163,7 +172,7 @@ function drawStoryRates(ctx, { W, H, t, theme, rateData, frame, logoImage }) {
 function drawTvRates(ctx, { W, H, t, theme, rateData, frame }) {
   const isLight = theme.mode === 'light';
   const move = easeInOut(phase(t, 3.6, 4.9));
-  const enter = easeOut(phase(t, 0, 0.9));
+  const enter = mix(0.6, 1, easeOut(phase(t, 0, 0.7))); // never an empty first picture
 
   ctx.fillStyle = theme.primary;
   ctx.fillRect(0, 0, W, H);
